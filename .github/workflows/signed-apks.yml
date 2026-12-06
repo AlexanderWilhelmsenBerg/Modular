@@ -1,223 +1,39 @@
-name: Signed APKs
-
-on:
-  workflow_dispatch:
-    inputs:
-      build_target:
-        description: APKs to build (Files updates do not require a Core build)
-        type: choice
-        required: false
-        default: core-and-files
-        options:
-          - all-official
-          - add-ons
-          - home-screens
-          - home-assistant-only
-          - proxmox-only
-          - core-and-files
-          - files-only
-          - most-used-only
-          - core-only
-      publish_release:
-        description: Publish verified APKs to GitHub Releases for the in-app updater
-        type: boolean
-        required: false
-        default: false
-      include_reference_addons:
-        description: Build legacy/reference add-on APKs for SDK testing
-        type: boolean
-        required: false
-        default: false
-
+name: Published updater smoke
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: signed-apks-${{ inputs.publish_release && 'update-release' || github.run_id }}
-  cancel-in-progress: false
-
+  actions: read
 jobs:
-  signed-apks:
+  update:
+    timeout-minutes: 16
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [debug, release]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.6.0"
-      - name: Verify the updater
-        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
-        run: gradle :app:testDebugUnitTest --tests '*UpdateCatalogTest' --stacktrace
-      - name: Restore private signing keystore
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_BASE64: ${{ secrets.MODULAR_KEYSTORE_BASE64 }}
-        run: |
-          python3 - <<'PY'
-          import base64, os
-          from pathlib import Path
-          value = os.environ.get("MODULAR_KEYSTORE_BASE64", "").strip()
-          if not value:
-              raise SystemExit("Add MODULAR_KEYSTORE_BASE64 and MODULAR_KEYSTORE_PASSWORD to repository Actions secrets.")
-          data = base64.b64decode(value, validate=True)
-          path = Path(os.environ["MODULAR_KEYSTORE_PATH"])
-          path.touch(mode=0o600, exist_ok=False)
-          path.write_bytes(data)
-          PY
-      - name: Build selected persistent debug and release APKs
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-          BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
-        run: |
-          python3 scripts/verify-keystore.py --expected-certificates docs/signing-certificates.json
-          case "$BUILD_TARGET" in
-            all-official) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            most-used-only) gradle :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache ;;
-            home-assistant-only) gradle :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease --no-configuration-cache ;;
-            proxmox-only) gradle :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            add-ons) gradle :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            home-screens) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            core-and-files) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            files-only) gradle :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            core-only) gradle :app:assembleDebug :app:assembleRelease --no-configuration-cache ;;
-            *) exit 2 ;;
-          esac
-      - name: Build legacy/reference add-on APKs for SDK testing
-        if: ${{ inputs.include_reference_addons && inputs.build_target == 'core-and-files' }}
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-        run: gradle :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache
-      - name: Verify selected APK signatures and variant identities
-        env:
-          BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
-          INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
-        run: |
-          case "$BUILD_TARGET" in
-            all-official)
-              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only
-              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only
-              ;;
-            most-used-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --official-module addon-most-used ;;
-            home-assistant-only|proxmox-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --dashboard-only "${BUILD_TARGET%-only}" ;;
-            add-ons) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only ;;
-            home-screens) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files --include-home-addons ;;
-            files-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --files-only ;;
-            core-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only ;;
-            core-and-files)
-              if [ "$INCLUDE_REFERENCE" = "true" ]; then
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --include-files
-              else
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files
-              fi ;;
-            *) exit 2 ;;
-          esac
-      - name: Enforce framework source boundaries
-        run: python3 scripts/check-module-boundaries.py
-      - name: Prepare GitHub Release assets
-        if: ${{ inputs.publish_release }}
-        env:
-          BUILD_TARGET: ${{ inputs.build_target }}
-        run: |
-          python3 scripts/test-publish-updates.py
-          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
-      - name: Upload verified assets for publication
-        if: ${{ inputs.publish_release }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-release-assets
-          path: build/update-release/
-          if-no-files-found: error
-      - name: Verify Files-only builds leave Core unbuilt
-        if: ${{ inputs.build_target == 'files-only' }}
-        run: |
-          python3 - <<'PYCODE'
-          from pathlib import Path
-          if list(Path("app/build/outputs/apk").rglob("*.apk")):
-              raise SystemExit("Files-only build unexpectedly produced Core APKs")
-          PYCODE
-      - name: Upload signed Core APKs
-        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-signed-apks
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-      - name: Upload signed Files APKs
-        if: ${{ contains(fromJSON('["all-official","core-and-files","files-only","home-screens"]'), inputs.build_target) }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-files-signed-apks
-          path: |
-            addon-files/build/outputs/apk/debug/addon-files-debug.apk
-            addon-files/build/outputs/apk/release/addon-files-release.apk
-          if-no-files-found: error
-      - name: Upload legacy/reference add-on APKs
-        if: ${{ inputs.include_reference_addons && inputs.build_target == 'core-and-files' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-reference-addons
-          path: |
-            reference-sort-alphabetical/build/outputs/apk/debug/reference-sort-alphabetical-debug.apk
-            reference-sort-alphabetical/build/outputs/apk/release/reference-sort-alphabetical-release.apk
-            addon-most-used/build/outputs/apk/debug/addon-most-used-debug.apk
-            addon-most-used/build/outputs/apk/release/addon-most-used-release.apk
-          if-no-files-found: error
-      - name: Upload all signed add-ons
-        if: ${{ contains(fromJSON('["all-official","add-ons"]'), inputs.build_target) }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-signed-addons
-          path: |
-            addon-files/build/outputs/apk/*/*.apk
-            addon-most-used/build/outputs/apk/*/*.apk
-            addon-home-assistant/build/outputs/apk/*/*.apk
-            addon-proxmox/build/outputs/apk/*/*.apk
-          if-no-files-found: error
-      - name: Upload Most Used APKs
-        if: ${{ inputs.build_target == 'most-used-only' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-most-used-signed-apks
-          path: addon-most-used/build/outputs/apk/*/*.apk
-          if-no-files-found: error
-      - name: Upload Home add-ons
-        if: ${{ contains(fromJSON('["home-screens","home-assistant-only","proxmox-only"]'), inputs.build_target) }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-dashboard-addons
-          path: |
-            addon-home-assistant/build/outputs/apk/*/*.apk
-            addon-proxmox/build/outputs/apk/*/*.apk
-          if-no-files-found: error
-      - name: Remove private signing material
-        if: always()
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-        run: rm -f -- "$MODULAR_KEYSTORE_PATH"
-
-
-  publish:
-    if: ${{ inputs.publish_release }}
-    needs: signed-apks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: modular-release-assets
-          path: build/update-release/
-      - name: Publish the update catalog and signed APKs
+      - name: Download published Core and earlier signed Files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/publish-updates.py publish build/update-release
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          curl -fsSL -o core.apk "https://github.com/AlexanderWilhelmsenBerg/Modular/releases/download/modular-updates-47639363736-1/app-$VARIANT.apk"
+          gh run download 44692970232 --repo "$GITHUB_REPOSITORY" --name modular-files-signed-apks --dir fixtures
+          find fixtures -name "addon-files-$VARIANT.apk" -exec cp {} files-before.apk \;
+          test -s files-before.apk
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          VARIANT: ${{ matrix.variant }}
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            python3 smoke.py

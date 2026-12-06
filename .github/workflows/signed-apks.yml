@@ -9,13 +9,20 @@ on:
         required: false
         default: core-and-files
         options:
+          - all-official
           - add-ons
           - home-screens
           - home-assistant-only
           - proxmox-only
           - core-and-files
           - files-only
+          - most-used-only
           - core-only
+      publish_release:
+        description: Publish verified APKs to GitHub Releases for the in-app updater
+        type: boolean
+        required: false
+        default: false
       include_reference_addons:
         description: Build legacy/reference add-on APKs for SDK testing
         type: boolean
@@ -24,6 +31,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: signed-apks-${{ inputs.publish_release && 'update-release' || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   signed-apks:
@@ -38,6 +49,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
+      - name: Verify the updater
+        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
+        run: gradle :app:testDebugUnitTest --tests '*UpdateCatalogTest' --stacktrace
       - name: Restore private signing keystore
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
@@ -62,6 +76,8 @@ jobs:
         run: |
           python3 scripts/verify-keystore.py --expected-certificates docs/signing-certificates.json
           case "$BUILD_TARGET" in
+            all-official) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
+            most-used-only) gradle :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache ;;
             home-assistant-only) gradle :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease --no-configuration-cache ;;
             proxmox-only) gradle :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
             add-ons) gradle :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
@@ -83,6 +99,11 @@ jobs:
           INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
         run: |
           case "$BUILD_TARGET" in
+            all-official)
+              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only
+              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only
+              ;;
+            most-used-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --official-module addon-most-used ;;
             home-assistant-only|proxmox-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --dashboard-only "${BUILD_TARGET%-only}" ;;
             add-ons) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only ;;
             home-screens) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files --include-home-addons ;;
@@ -98,6 +119,20 @@ jobs:
           esac
       - name: Enforce framework source boundaries
         run: python3 scripts/check-module-boundaries.py
+      - name: Prepare GitHub Release assets
+        if: ${{ inputs.publish_release }}
+        env:
+          BUILD_TARGET: ${{ inputs.build_target }}
+        run: |
+          python3 scripts/test-publish-updates.py
+          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
+      - name: Upload verified assets for publication
+        if: ${{ inputs.publish_release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-release-assets
+          path: build/update-release/
+          if-no-files-found: error
       - name: Verify Files-only builds leave Core unbuilt
         if: ${{ inputs.build_target == 'files-only' }}
         run: |
@@ -107,7 +142,7 @@ jobs:
               raise SystemExit("Files-only build unexpectedly produced Core APKs")
           PYCODE
       - name: Upload signed Core APKs
-        if: ${{ contains(fromJSON('["core-and-files","core-only","home-screens"]'), inputs.build_target) }}
+        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-signed-apks
@@ -116,7 +151,7 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
       - name: Upload signed Files APKs
-        if: ${{ contains(fromJSON('["core-and-files","files-only","home-screens"]'), inputs.build_target) }}
+        if: ${{ contains(fromJSON('["all-official","core-and-files","files-only","home-screens"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-files-signed-apks
@@ -136,7 +171,7 @@ jobs:
             addon-most-used/build/outputs/apk/release/addon-most-used-release.apk
           if-no-files-found: error
       - name: Upload all signed add-ons
-        if: ${{ inputs.build_target == 'add-ons' }}
+        if: ${{ contains(fromJSON('["all-official","add-ons"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-signed-addons
@@ -145,6 +180,13 @@ jobs:
             addon-most-used/build/outputs/apk/*/*.apk
             addon-home-assistant/build/outputs/apk/*/*.apk
             addon-proxmox/build/outputs/apk/*/*.apk
+          if-no-files-found: error
+      - name: Upload Most Used APKs
+        if: ${{ inputs.build_target == 'most-used-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-most-used-signed-apks
+          path: addon-most-used/build/outputs/apk/*/*.apk
           if-no-files-found: error
       - name: Upload Home add-ons
         if: ${{ contains(fromJSON('["home-screens","home-assistant-only","proxmox-only"]'), inputs.build_target) }}
@@ -160,3 +202,22 @@ jobs:
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
         run: rm -f -- "$MODULAR_KEYSTORE_PATH"
+
+
+  publish:
+    if: ${{ inputs.publish_release }}
+    needs: signed-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: modular-release-assets
+          path: build/update-release/
+      - name: Publish the update catalog and signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-updates.py publish build/update-release

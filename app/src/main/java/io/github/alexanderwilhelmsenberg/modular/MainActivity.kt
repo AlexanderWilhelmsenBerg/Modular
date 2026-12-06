@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.alexanderwilhelmsenberg.modular.ui.HomeScreen
 import androidx.activity.ComponentActivity
@@ -91,6 +92,10 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningAppsProjector
 import io.github.alexanderwilhelmsenberg.modular.widgets.rememberWorkspaceWidgetController
 import io.github.alexanderwilhelmsenberg.modular.widgets.WorkspaceWidgetTile
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateController
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateRepository
+import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +135,23 @@ class MainActivity : ComponentActivity() {
     private var selectedModuleComponent by mutableStateOf<String?>(null)
     private var moduleIdentityRevision by mutableStateOf(0)
     private var pendingUninstallPackage: String? = null
+    private var pendingUpdate: UpdateProduct? = null
+    private val updates by lazy { UpdateController(UpdateRepository(applicationContext), lifecycleScope) }
+
+    private val updateInstaller = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { updates.refresh() }
+
+    private val updatePermission = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val product = pendingUpdate
+        pendingUpdate = null
+        if (product != null) {
+            if (packageManager.canRequestPackageInstalls()) updates.install(product, ::openUpdateInstaller)
+            else updates.reportInstallError("Allow app installs from Modular to apply the update.")
+        }
+    }
 
     private val appUninstallLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -176,6 +198,9 @@ class MainActivity : ComponentActivity() {
         organization = ViewModelProvider(this)[OrganizationViewModel::class.java]
         settingsVisible = savedInstanceState?.getBoolean("settingsVisible") ?: false
         pendingUninstallPackage = savedInstanceState?.getString("pendingUninstallPackage")
+        pendingUpdate = savedInstanceState?.getString("pendingUpdate")?.let { name ->
+            UpdateProduct.entries.firstOrNull { it.name == name }
+        }
         selectedModuleComponent = savedInstanceState?.getString("selectedModuleComponent")
         if (savedInstanceState == null) handleModuleSettingsIntent(intent)
 
@@ -583,8 +608,13 @@ class MainActivity : ComponentActivity() {
                                 else -> SettingsPage.ROOT
                             }
                         }
+                        val updateState by updates.state.collectAsState()
+                        LaunchedEffect(Unit) { updates.refresh() }
                         ModularApp(
                             initialPage = settingsEntryPage,
+                            updateState = updateState,
+                            onCheckUpdates = { updates.refresh(force = true) },
+                            onInstallUpdate = ::requestUpdate,
                             homeSettingsContent = { openGridSettings ->
                                 WorkspaceSettingsUi(
                                     inline = true,
@@ -879,6 +909,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("settingsVisible", settingsVisible)
         outState.putString("selectedModuleComponent", selectedModuleComponent)
         outState.putString("pendingUninstallPackage", pendingUninstallPackage)
+        outState.putString("pendingUpdate", pendingUpdate?.name)
         super.onSaveInstanceState(outState)
     }
 
@@ -898,6 +929,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (settingsVisible) updates.refresh()
         moduleIdentityRevision++
         if (::homeRoleController.isInitialized) {
             refreshHomeRoleState()
@@ -920,6 +952,30 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         if (::organization.isInitialized) organization.runtime.signals.stop()
         super.onPause()
+    }
+
+    private fun requestUpdate(product: UpdateProduct) {
+        if (packageManager.canRequestPackageInstalls()) {
+            updates.install(product, ::openUpdateInstaller)
+            return
+        }
+        pendingUpdate = product
+        try {
+            updatePermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.fromParts("package", packageName, null)))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pendingUpdate = null
+            updates.reportInstallError("Android’s app install settings are unavailable.")
+        }
+    }
+
+    private fun openUpdateInstaller(apk: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+        updateInstaller.launch(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra(Intent.EXTRA_RETURN_RESULT, true)
+        })
     }
 
     private fun openCoreUsageAccess() {

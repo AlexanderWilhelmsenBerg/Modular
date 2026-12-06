@@ -2,6 +2,12 @@
 
 **Modular** is a complete, minimal Android launcher with optional add-ons for complex integrations and alternative behavior.
 
+## Installing updates
+
+Install the appropriate Modular Core APK from [GitHub Releases](https://github.com/AlexanderWilhelmsenBerg/Modular/releases). After the first installation of Core 0.1.3 or newer, **Settings → Updates** checks for updates to Core and each installed official add-on. Choose an update and confirm it in Android's installer. Android may ask you to allow Modular to install apps the first time.
+
+Use the debug APKs for a GitHub-signed debug installation and the release APKs for a release installation. Each package retains its own version and download. The signing workflow can publish the first catalog with **all-official** and **publish_release** enabled. Later runs can publish a single component after increasing its Android versionCode.
+
 ## Current delivered behavior
 
 Installing the Core APK provides:

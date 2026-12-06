@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
@@ -67,11 +68,13 @@ import io.github.alexanderwilhelmsenberg.modular.modules.ModuleManagementEvent
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.CapabilityId
 import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, ADVANCED }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED }
 
 @Composable
-fun ModularApp(
+internal fun ModularApp(
     homeRoleAvailable: Boolean,
     homeRoleHeld: Boolean,
     modules: List<ModuleRecord>,
@@ -109,6 +112,9 @@ fun ModularApp(
     corePackageName: String = "io.github.alexanderwilhelmsenberg.modular",
     initialPage: SettingsPage = SettingsPage.ROOT,
     pageRequest: Int = 0,
+    updateState: UpdateState = UpdateState(),
+    onCheckUpdates: () -> Unit = {},
+    onInstallUpdate: (UpdateProduct) -> Unit = {},
 ) {
     var currentPage by rememberSaveable(initialPage, pageRequest) { mutableStateOf(initialPage) }
     val context = LocalContext.current
@@ -186,6 +192,16 @@ fun ModularApp(
                         SettingsRow("Add-ons", "Modules and activity", SettingsIcon.ADDONS,
                             Modifier.testTag("settings-open-addons"), onClick = { currentPage = SettingsPage.ADDONS })
                     }
+                    item(key = "open-updates") {
+                        val count = updateState.updateCount
+                        SettingsRow("Updates", when (count) {
+                            0 -> "Core and add-on updates"
+                            1 -> "1 update available"
+                            else -> "$count updates available"
+                        }, SettingsIcon.UPDATES, Modifier.testTag("settings-open-updates"),
+                            onClick = { currentPage = SettingsPage.UPDATES },
+                            trailing = { if (count > 0) Badge { Text(count.toString()) } })
+                    }
                     item(key = "open-advanced") {
                         SettingsRow("Advanced", "Launcher and diagnostics", SettingsIcon.ADVANCED,
                             Modifier.testTag("settings-open-advanced"), onClick = { currentPage = SettingsPage.ADVANCED })
@@ -257,6 +273,9 @@ fun ModularApp(
                         }
                     }
                 }
+                SettingsPage.UPDATES -> {
+                    item(key = "updates") { UpdateSettings(updateState, onCheckUpdates, onInstallUpdate) }
+                }
                 SettingsPage.ADVANCED -> {
                     item(key = "launcher-label") { SettingsSectionLabel("Launcher") }
                     item(key = "launcher-role") {
@@ -325,6 +344,7 @@ private val SettingsPage.title: String
         SettingsPage.HOME_GRID -> "Home grid"
         SettingsPage.APPEARANCE -> "Appearance"
         SettingsPage.ADDONS -> "Add-ons"
+        SettingsPage.UPDATES -> "Updates"
         SettingsPage.ADVANCED -> "Advanced"
     }
 

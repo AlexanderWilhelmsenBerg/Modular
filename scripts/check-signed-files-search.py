@@ -28,7 +28,7 @@ def find(nodes, labels):
         node.attrib.get(key, "").lower() in labels for key in ("text", "content-desc")
     )), None)
 
-def seek(*labels, timeout=35, scroll=False):
+def seek(*labels, timeout=35, scroll=False, description=False):
     screen = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))
     width, height = map(int, screen[-1])
     deadline = time.monotonic() + timeout
@@ -36,7 +36,9 @@ def seek(*labels, timeout=35, scroll=False):
     last_tree = None
     while time.monotonic() < deadline:
         last_tree = tree()
-        target = find(last_tree, searched)
+        target = (next((node for node in last_tree.iter('node')
+                        if node.get('content-desc', '').lower() in searched), None)
+                  if description else find(last_tree, searched))
         if target is not None:
             return target
         if scroll:
@@ -72,15 +74,15 @@ try:
     shell("cmd", "package", "set-home-activity", core + "/" + base + ".MainActivity")
     shell("am", "force-stop", "com.google.android.apps.nexuslauncher")
     launcher()
-    tap(seek("Settings", timeout=40))
+    tap(seek("Settings", timeout=40, description=True))
     tap(seek("Search", scroll=True))
     tap(seek("Modular Files", scroll=True, timeout=45))
     shell("input", "keyevent", "KEYCODE_BACK")
     shell("input", "keyevent", "KEYCODE_BACK")
-    tap(seek("Search apps", timeout=30))
+    tap(seek("Search apps", timeout=30, description=True))
     type_text("Search Downloads")
     tap(seek("Search Downloads", timeout=35))
-    tap(seek("Search apps"))
+    tap(seek("Search apps", description=True))
     type_text("Phase2-Nav")
     assert find(tree(), {"phase2-navigation"}) is None
     tap(seek("Search"))

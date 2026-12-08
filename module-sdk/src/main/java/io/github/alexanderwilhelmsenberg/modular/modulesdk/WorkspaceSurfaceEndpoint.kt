@@ -87,7 +87,13 @@ class WorkspaceSurfaceScope internal constructor(
     }
 
     /** Anchor a native Dialog inside this surface. Call on Main after attachment, before show(). */
-    fun configureDialog(dialog: Dialog): Dialog {
+    fun configureDialog(dialog: Dialog): Dialog = configureDialog(dialog, focusable = true)
+
+    /**
+     * A touch-only confirmation can leave input focus on the host. The host then forwards Back
+     * to this session. Dialogs that accept keyboard input should use the focusable default.
+     */
+    fun configureDialog(dialog: Dialog, focusable: Boolean): Dialog {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Dialog must be configured on Main" }
         check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             "Embedded dialogs require Android 13"
@@ -100,6 +106,7 @@ class WorkspaceSurfaceScope internal constructor(
             type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
             this.token = token
         }
+        if (!focusable) window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         dialogs.removeAll { reference ->
             val existing = reference.get()
             existing == null || existing === dialog

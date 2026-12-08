@@ -135,7 +135,7 @@ class SurfaceModuleService : BaseModuleService() {
                         button.contentDescription = button.text
                     }
                     .create()
-                scope.configureDialog(dialog).show()
+                scope.configureDialog(dialog, focusable = false).show()
             }
         })
         repeat(8) { index ->

@@ -1,6 +1,6 @@
 # Niagara-inspired features implementation plan
 
-**Status** · Proposed, 8 December 2026  
+**Status** · Phase 1 passed and merged. Phase 2 implementation in progress.  
 **Product contract** · [Feature specifications](../product/niagara-inspired-launcher.md)  
 **Source baseline** · Modular Core 0.1.3, revision [`f442206`](https://github.com/AlexanderWilhelmsenBerg/Modular/tree/f4422064e22ec177bc5673633f12417684b4bfc0)
 
@@ -32,6 +32,8 @@ The released baseline includes the native workspace surfaces and signed updater.
 **Exit criteria** · Baseline evidence is reproducible, and feature defaults preserve the current fresh-install and upgrade flow.
 
 ## Phase 1 · Portable backup and restore · NG-01
+
+**Passed** · The user confirmed backup and restore on Modular 0.1.5. The Android verification covered Downloads export, restore, undo and a legacy add-on page. The backup and independent channel changes were merged into the active release branch. [Backup PR](https://github.com/AlexanderWilhelmsenBerg/Modular/pull/46) · [Export fix](https://github.com/AlexanderWilhelmsenBerg/Modular/pull/48) · [Android verification](https://github.com/AlexanderWilhelmsenBerg/Modular/actions/runs/48111045794)
 
 | Slice | Work and exit check |
 | --- | --- |

@@ -787,6 +787,7 @@ internal fun OrganizationHomeScreen(
                             if (result.action.source !in searchSources ||
                                 result.action.expiresAt <= SystemClock.elapsedRealtime()) return
                             providerScope = result.action
+                            onScopedSearchChanged(true)
                             onSearchQueryChange("")
                             focusRequester.requestFocus()
                             keyboard?.show()

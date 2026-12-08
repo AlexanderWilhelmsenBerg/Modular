@@ -1,20 +1,23 @@
 name: Published Core 0.1.4 Settings update
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Published channel to install through Settings
+        type: choice
+        required: true
+        options: [debug, release]
 permissions:
   contents: read
 jobs:
   update:
     timeout-minutes: 16
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [debug, release]
     steps:
       - uses: actions/checkout@v4
       - name: Download currently installed signed Core
         env:
-          VARIANT: ${{ matrix.variant }}
+          VARIANT: ${{ inputs.channel }}
         run: |
           curl -fsSL -o core.apk "https://github.com/AlexanderWilhelmsenBerg/Modular/releases/download/modular-updates-47639363736-1/app-$VARIANT.apk"
       - name: Enable emulator acceleration
@@ -24,7 +27,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         env:
-          VARIANT: ${{ matrix.variant }}
+          VARIANT: ${{ inputs.channel }}
         with:
           api-level: 35
           arch: x86_64

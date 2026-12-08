@@ -27,6 +27,7 @@ import io.github.alexanderwilhelmsenberg.modular.backup.BackupProviderIdentity
 import io.github.alexanderwilhelmsenberg.modular.ui.BackupSettings
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -36,6 +37,7 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.applyHomeWindowAppea
 import io.github.alexanderwilhelmsenberg.modular.capabilities.FeaturedAppsClient
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
+import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedController
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedState
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
@@ -441,13 +443,23 @@ class MainActivity : ComponentActivity() {
                     }
                     val providerSearch = remember {
                         LauncherSearchClient(capabilityRouter) { source ->
-                            val activeRoute = source.route in capabilityRouter.routes.value
+                            val activeRoute = capabilityRouter.routes.value.any {
+                                it.component == source.route.component && it.capability == source.route.capability &&
+                                    it.sessionId == source.route.sessionId
+                            }
                             val consent = source.grantKey in searchPreferences.getStringSet("providers", emptySet()).orEmpty()
                             val activeInstance = contextManager.active.value.resolvedBindings.firstOrNull {
-                                it.route == source.route
+                                it.route.component == source.route.component && it.capability == source.route.capability
                             }?.instance
                             val identity = modulePageIdentityResolver.resolve(source.component.packageName).getOrNull()?.key
                             activeRoute && consent && activeInstance == source.instance && identity == source.identity
+                        }
+                    }
+                    val enabledSearchSources = searchSources.filter { it.grantKey in searchGrants }
+                    val searchActions by produceState(emptyList<ProviderSearchAction>(), enabledSearchSources, providerSearch) {
+                        value = emptyList()
+                        for (source in enabledSearchSources) {
+                            value = value + providerSearch.list(source).orEmpty()
                         }
                     }
                     val activationError by
@@ -641,7 +653,8 @@ class MainActivity : ComponentActivity() {
                                 } },
                                 searchScores = searchScores,
                                 searchProvider = providerSearch,
-                                searchSources = searchSources.filter { it.grantKey in searchGrants },
+                                searchSources = enabledSearchSources,
+                                searchActions = searchActions,
                                 shortcuts = shortcuts,
                                 shortcutHost = homeRoleHeld,
                                 trailingPopupAccess = trailingPopupAccess,

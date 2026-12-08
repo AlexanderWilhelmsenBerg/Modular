@@ -3,6 +3,7 @@ package io.github.alexanderwilhelmsenberg.modular.ui
 import android.os.Process
 import android.os.UserManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -72,6 +73,7 @@ class LauncherSearchIntegrationTest {
         rule.onNodeWithTag("settings-back").performClick()
 
         waitFor("home-search-field")
+        rule.onNodeWithTag("home-search-field").assertTextContains("Search sample")
         try {
             rule.waitUntil(15_000) {
                 rule.onAllNodesWithText("Search sample dashboard").fetchSemanticsNodes().isNotEmpty()

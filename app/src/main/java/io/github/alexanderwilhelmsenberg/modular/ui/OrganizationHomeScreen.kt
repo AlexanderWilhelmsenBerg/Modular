@@ -49,9 +49,6 @@ import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSour
 import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract
 import android.os.SystemClock
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -88,6 +85,7 @@ internal fun OrganizationHomeScreen(
     searchScores: Map<AppKey, Double> = emptyMap(),
     searchProvider: LauncherSearchClient? = null,
     searchSources: List<LauncherSearchSource> = emptyList(),
+    searchActions: List<ProviderSearchAction> = emptyList(),
     onOpenSettingsPage: (SettingsPage) -> Unit = { onOpenSettings() },
     onWebSearch: ((String) -> Unit)? = null,
     shortcuts: AndroidLauncherShortcuts? = null,
@@ -719,15 +717,6 @@ internal fun OrganizationHomeScreen(
                 val folders = (projection.appListFolders + projection.mostUsedFolders).map { it.definition }
                 LauncherSearchIndex(eligibleApps, folders)
             }
-            val providerRegistry by produceState(emptyList<ProviderSearchAction>(), searchVisible, searchSources, searchProvider) {
-                value = emptyList()
-                if (searchVisible && searchProvider != null) coroutineScope {
-                    for (batch in searchSources.chunked(2)) {
-                        value = value + batch.map { source -> async { searchProvider.list(source).orEmpty() } }
-                            .awaitAll().flatten()
-                    }
-                }
-            }
             val scoped = providerScope
             LaunchedEffect(scoped, searchSources) {
                 if (scoped == null) return@LaunchedEffect
@@ -753,7 +742,7 @@ internal fun OrganizationHomeScreen(
                 providerBusy = false
             }
             val results = remember(searchIndex, searchQuery, searchScores, onWebSearch != null, scoped,
-                scopedResults, providerRegistry, searchVisible, searchSources) {
+                scopedResults, searchActions, searchVisible, searchSources) {
                 when {
                     !searchVisible -> emptyList()
                     scoped != null -> scopedResults.orEmpty().filter { it.source in searchSources }
@@ -761,7 +750,7 @@ internal fun OrganizationHomeScreen(
                     else -> {
                         val needle = searchText(searchQuery)
                         val local = searchIndex.find(searchQuery, searchScores, web = false)
-                        val commands = providerRegistry.filter {
+                        val commands = searchActions.filter {
                             it.source in searchSources && it.expiresAt > SystemClock.elapsedRealtime() &&
                                 (needle in searchText(it.row.title) || needle in searchText(it.row.keywords))
                         }.map(LauncherSearchResult::Provider)

@@ -77,8 +77,12 @@ internal class LauncherSearchClient(
                 check(searchSlots.tryAcquire()) { "Add-on search is busy" }
                 try {
                     check(isAllowed(source)) { "Source changed before binding" }
+                    val route = router.routes.value.first {
+                        it.component == source.route.component && it.capability == source.route.capability &&
+                            it.sessionId == source.route.sessionId
+                    }
                     val binder = runBlocking {
-                        router.acquireModuleBinder(source.route, source.instance?.id ?: "launcher-search",
+                        router.acquireModuleBinder(route, source.instance?.id ?: "launcher-search",
                             source.instance?.configurationJson ?: "{}").getOrThrow()
                     }
                     val remote = ILauncherSearchCapability.Stub.asInterface(binder)

@@ -9,6 +9,8 @@ internal data class WidgetStage(
     val pageId: String,
     val phase: Phase,
     val createdAt: Long,
+    val replacementId: Int? = null,
+    val profileSerial: Long? = null,
 ) {
     enum class Phase { BIND, CONFIGURE_NEW, RECONFIGURE }
 }
@@ -22,13 +24,16 @@ internal class WidgetStageJournal(context: Context) {
         val pageId = preferences.getString("page", null)
         val phase = preferences.getString("phase", null)?.let { runCatching { WidgetStage.Phase.valueOf(it) }.getOrNull() }
         if (id < 0 || provider.isNullOrBlank() || pageId.isNullOrBlank() || phase == null) return null
-        return WidgetStage(id, provider, pageId, phase, preferences.getLong("created", 0))
+        return WidgetStage(id, provider, pageId, phase, preferences.getLong("created", 0),
+            preferences.getInt("replacement", 0).takeIf { it < 0 },
+            preferences.getLong("profile", -1).takeIf { it >= 0 })
     }
 
     fun write(stage: WidgetStage) {
         check(preferences.edit().putInt("id", stage.id).putString("provider", stage.provider)
             .putString("page", stage.pageId).putString("phase", stage.phase.name)
-            .putLong("created", stage.createdAt).commit()) { "Could not stage widget ID" }
+            .putLong("created", stage.createdAt).putInt("replacement", stage.replacementId ?: 0)
+            .putLong("profile", stage.profileSerial ?: -1).commit()) { "Could not stage widget ID" }
     }
 
     fun clear() {

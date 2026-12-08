@@ -2,6 +2,8 @@
 import runpy
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 PUBLISHER = runpy.run_path(str(Path(__file__).with_name("publish-updates.py")))
 MERGE = PUBLISHER["merge_catalog"]
@@ -19,6 +21,29 @@ def manifest(*rows):
 
 
 class CatalogPublishingTest(unittest.TestCase):
+    def test_selects_only_the_requested_gradle_variants(self):
+        tasks = PUBLISHER["build_tasks"]
+        self.assertEqual(tasks("core-only", "debug"), [":app:assembleDebug"])
+        self.assertEqual(tasks("files-only", "release"), [":addon-files:assembleRelease"])
+        self.assertEqual(tasks("core-only", "both"), [":app:assembleDebug", ":app:assembleRelease"])
+        self.assertEqual(tasks("core-and-files", "debug", include_reference=True), [
+            ":app:assembleDebug", ":addon-files:assembleDebug",
+            ":reference-sort-alphabetical:assembleDebug", ":addon-most-used:assembleDebug",
+        ])
+
+    def test_staging_one_channel_never_reads_or_copies_the_other(self):
+        stage = PUBLISHER["stage"]
+        for variant in ("debug", "release"):
+            with self.subTest(variant=variant), TemporaryDirectory() as directory:
+                apk = f"app-{variant}.apk"
+                expected = entry("app", 5, 10, debug=variant == "debug")
+                with patch.dict(stage.__globals__, {"release_entry": lambda *_: expected}), \
+                     patch("shutil.copyfile") as copy:
+                    destination = Path(directory)
+                    stage("core-only", expected["tag"], destination, variant)
+                copy.assert_called_once_with(Path(f"app/build/outputs/apk/{variant}/{apk}"), destination / apk)
+                self.assertIn(expected["packageName"], (destination / "updates-v1.json").read_text())
+
     def test_independent_update_does_not_change_other_packages_or_channel(self):
         core = entry("app", 4, 1)
         files_release = entry("addon-files", 11, 1)

@@ -1,12 +1,17 @@
 package io.github.alexanderwilhelmsenberg.modular.appearance
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupAppearance
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupTheme
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -56,8 +61,8 @@ private val wallpaperDimmingKey = intPreferencesKey("wallpaper_dimming")
 private val showAppIconsKey = booleanPreferencesKey("show_app_icons")
 
 /** One DataStore per application process, even if activities are recreated. */
-class AppearanceSettingsStore(context: Context) {
-    private val dataStore = context.applicationContext.appearanceDataStore
+class AppearanceSettingsStore internal constructor(private val dataStore: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.applicationContext.appearanceDataStore)
     private val mutableError = MutableStateFlow<String?>(null)
     private val lastGoodTheme = MutableStateFlow(AppearanceTheme.LIGHT)
     private val lastGoodSettings = MutableStateFlow(HomeAppearanceSettings())
@@ -105,15 +110,29 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun currentSettings(): HomeAppearanceSettings = settings.first()
 
-    /** A failed write leaves the previous selected theme intact and reports the failure. */
-    suspend fun setTheme(theme: AppearanceTheme): Result<Unit> = try {
-        dataStore.edit { preferences -> preferences[themeIdKey] = theme.id }
+    internal suspend fun readBackupAppearance(): BackupAppearance = dataStore.data.first().let {
+        BackupAppearance(
+            theme = BackupTheme.valueOf(AppearanceTheme.fromId(it[themeIdKey]).name),
+            useSystemWallpaper = HomeBackground.fromId(it[homeBackgroundKey]) == HomeBackground.SYSTEM_WALLPAPER,
+            wallpaperDimming = clampWallpaperDimming(it[wallpaperDimmingKey] ?: DEFAULT_WALLPAPER_DIMMING),
+            showAppIcons = it[showAppIconsKey] ?: true,
+        )
+    }
+
+    internal suspend fun replaceBackupAppearance(value: BackupAppearance) {
+        dataStore.edit {
+            it[themeIdKey] = AppearanceTheme.valueOf(value.theme.name).id
+            it[homeBackgroundKey] = if (value.useSystemWallpaper) HomeBackground.SYSTEM_WALLPAPER.id else HomeBackground.THEME.id
+            it[wallpaperDimmingKey] = clampWallpaperDimming(value.wallpaperDimming)
+            it[showAppIconsKey] = value.showAppIcons
+        }
         mutableError.value = null
-        Result.success(Unit)
-    } catch (failure: Exception) {
-        if (failure is CancellationException) throw failure
-        mutableError.value = "Could not save appearance: ${failure.message ?: failure.javaClass.simpleName}"
-        Result.failure(failure)
+    }
+
+
+    /** A failed write leaves the previous selected theme intact and reports the failure. */
+    suspend fun setTheme(theme: AppearanceTheme): Result<Unit> = write {
+        it[themeIdKey] = theme.id
     }
 
     suspend fun setBackground(background: HomeBackground): Result<Unit> = write {
@@ -129,7 +148,7 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     private suspend fun write(update: (MutablePreferences) -> Unit): Result<Unit> = try {
-        dataStore.edit { preferences -> update(preferences) }
+        BackupWriteGate.userWrite { dataStore.edit { preferences -> update(preferences) } }
         mutableError.value = null
         Result.success(Unit)
     } catch (failure: Exception) {

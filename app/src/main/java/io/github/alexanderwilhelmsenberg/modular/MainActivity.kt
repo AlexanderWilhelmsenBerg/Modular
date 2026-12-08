@@ -19,6 +19,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupComponent
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupController
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupProviderIdentity
+import io.github.alexanderwilhelmsenberg.modular.ui.BackupSettings
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
@@ -108,6 +113,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var appActions: AndroidAppActions
     private lateinit var appCustomizationStore: AppCustomizationStore
     private lateinit var mostUsedStore: MostUsedSettingsStore
+    private lateinit var backups: BackupController
     private lateinit var organization: OrganizationViewModel
     private lateinit var builtInMostUsed: BuiltInMostUsedController
     private lateinit var mostUsedMigration: LegacyMostUsedMigration
@@ -290,8 +296,23 @@ class MainActivity : ComponentActivity() {
 
         refreshHomeRoleState()
         moduleRegistry.refresh()
+        val backupIdentityResolver = AndroidModuleIdentityResolver(this)
+        backups = BackupController(
+            this, lifecycleScope, organization.store, appCustomizationStore, appearanceStore,
+            catalog = { appRepository.catalog.value },
+            providers = { moduleRegistry.modules.value.mapNotNull { record ->
+                val provider = record.descriptor?.moduleId ?: record.moduleId
+                    ?: moduleRegistry.managementStore.knownProviderId(record.component)
+                val identity = backupIdentityResolver.resolve(record.component.packageName).getOrNull()
+                if (provider == null || identity == null) null
+                else BackupProviderIdentity(BackupComponent(record.component.packageName, record.component.className),
+                    provider, identity.signerSha256.toSet())
+            }.toSet() },
+        )
 
         lifecycleScope.launch {
+            backups.initialize()
+            if (backups.state.value.needsRecovery) settingsVisible = true
             // Read local appearance before the first Compose frame, without blocking Main.
             val initialTheme = appearanceStore.currentTheme()
             val initialHomeAppearance = appearanceStore.currentSettings()
@@ -380,6 +401,13 @@ class MainActivity : ComponentActivity() {
                         visible = !settingsVisible && widgetSurfaceVisible,
                         onMessage = { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() },
                     )
+                    val backupState by backups.state.collectAsState()
+                    LaunchedEffect(backupState.hasUndo, backupState.needsRecovery) {
+                        if (!backupState.needsRecovery) {
+                            organization.runtime.initialize()
+                            widgetController.reconcile()
+                        }
+                    }
                     val instances by instanceStore.instances.collectAsState()
                     val compositionState by compositionStore.state.collectAsState()
                     val availableRoutes by capabilityRouter.routes.collectAsState()
@@ -611,7 +639,17 @@ class MainActivity : ComponentActivity() {
                         val updateState by updates.state.collectAsState()
                         LaunchedEffect(Unit) { updates.refresh() }
                         ModularApp(
-                            initialPage = settingsEntryPage,
+                            initialPage = if (backupState.needsRecovery) SettingsPage.BACKUP else settingsEntryPage,
+                            backupContent = { openFolders ->
+                                BackupSettings(backups, organizationSnapshot.widgets, organizationSnapshot.folders,
+                                    widgetController::reconnectWidget, openFolders)
+                            },
+                            onBackupBack = {
+                                if (backupState.preview != null) {
+                                    backups.closePreview()
+                                    true
+                                } else false
+                            },
                             updateState = updateState,
                             onCheckUpdates = { updates.refresh(force = true) },
                             onInstallUpdate = ::requestUpdate,
@@ -803,6 +841,15 @@ class MainActivity : ComponentActivity() {
                             onRefreshApps = appRepository::refresh,
                             onActivateContext = ::activateContext,
                             onDeactivateContext = ::deactivateContext,
+                        )
+                    }
+                    if (backupState.busy) {
+                        AlertDialog(
+                            onDismissRequest = {},
+                            title = { Text("Working on launcher backup") },
+                            text = { androidx.compose.material3.LinearProgressIndicator() },
+                            confirmButton = {},
+                            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
                         )
                     }
                     renameTarget?.let { target ->

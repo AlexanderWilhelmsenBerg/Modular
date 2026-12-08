@@ -1,143 +1,117 @@
 package io.github.alexanderwilhelmsenberg.modular.security
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.alexanderwilhelmsenberg.modular.persistence.ProcessPreferenceDataStores
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DataStoreModuleGrantStateStore(
     context: Context,
     fileName: String = DEFAULT_FILE_NAME,
 ) : ModuleGrantStateStore {
-    private val scope =
-        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val owner = ownerFor(ProcessPreferenceDataStores.get(context, fileName))
 
-    private val dataStore = ProcessPreferenceDataStores.get(context, fileName)
-
-    private val stateKey =
-        stringPreferencesKey("module_grant_state_json")
-
-    private val _state =
-        MutableStateFlow(ModuleGrantState())
-    override val state: StateFlow<ModuleGrantState> =
-        _state.asStateFlow()
-
-    private val _loadError =
-        MutableStateFlow<String?>(null)
-    override val loadError: StateFlow<String?> =
-        _loadError.asStateFlow()
-
-    init {
-        scope.launch {
-            dataStore.data
-                .catch { throwable ->
-                    if (throwable is IOException) {
-                        markUnhealthy(
-                            throwable,
-                            "Module-grant store I/O failure",
-                        )
-                        // Keep last-known state for diagnostics.
-                    } else {
-                        throw throwable
-                    }
-                }
-                .collect { preferences ->
-                    runCatching {
-                        ModuleGrantStateCodec.decode(
-                            preferences[stateKey],
-                        )
-                    }.fold(
-                        onSuccess = { decoded ->
-                            _loadError.value = null
-                            _state.value = decoded
-                        },
-                        onFailure = { throwable ->
-                            markUnhealthy(
-                                throwable,
-                                "Module-grant store decode failure",
-                            )
-                            _state.value =
-                                ModuleGrantState()
-                        },
-                    )
-                }
-        }
-    }
+    override val state = owner.state
+    override val loadError = owner.loadError
 
     override suspend fun update(
         transform: (ModuleGrantState) -> ModuleGrantState,
-    ): ModuleGrantState {
-        return try {
-            var updated: ModuleGrantState? = null
+    ): ModuleGrantState = owner.update(transform)
 
-            dataStore.edit { preferences ->
-                val current = ModuleGrantStateCodec.decode(
-                    preferences[stateKey],
-                )
-                val next = normalize(
-                    transform(current),
-                )
+    // The backing store and its live authorization state belong to the process.
+    override fun close() = Unit
 
-                preferences[stateKey] =
-                    ModuleGrantStateCodec.encode(next)
-                updated = next
-            }
+    private class Owner(private val dataStore: DataStore<Preferences>) {
+        private val stateKey = stringPreferencesKey("module_grant_state_json")
+        private val writes = Mutex()
+        private val mutableState = MutableStateFlow(ModuleGrantState())
+        private val mutableLoadError = MutableStateFlow<String?>(null)
+        private var writeError: String? = null
+        val state = mutableState.asStateFlow()
+        val loadError = mutableLoadError.asStateFlow()
 
-            requireNotNull(updated).also { result ->
-                _loadError.value = null
-                _state.value = result
-            }
-        } catch (throwable: Throwable) {
-            markUnhealthy(
-                throwable,
-                "Module-grant store write failure",
-            )
-            throw throwable
-        }
-    }
-
-    override fun close() {
-        scope.cancel()
-    }
-
-    private fun markUnhealthy(
-        throwable: Throwable,
-        fallback: String,
-    ) {
-        _loadError.value =
-            throwable.message
-                ?: fallback
-    }
-
-    private fun normalize(
-        state: ModuleGrantState,
-    ): ModuleGrantState =
-        state.copy(
-            records = state.records
-                .map { record ->
-                    record.copy(
-                        grantedCapabilities =
-                            record.grantedCapabilities
-                                .toSet(),
-                    )
+        init {
+            scope.launch {
+                try {
+                    dataStore.data.collect {
+                        writes.withLock {
+                            // Read the current value after acquiring the lock so an older
+                            // emission cannot overwrite a grant or revocation just committed.
+                            val preferences = dataStore.data.first()
+                            runCatching { ModuleGrantStateCodec.decode(preferences[stateKey]) }
+                                .fold(::publish, ::publishDecodeFailure)
+                        }
+                    }
+                } catch (failure: IOException) {
+                    markUnhealthy(failure, "Module-grant store I/O failure")
                 }
-                .sortedBy { record ->
-                    record.identity.key
-                },
-        )
+            }
+        }
+
+        suspend fun update(transform: (ModuleGrantState) -> ModuleGrantState): ModuleGrantState =
+            writes.withLock {
+                try {
+                    var updated: ModuleGrantState? = null
+                    dataStore.edit { preferences ->
+                        val current = ModuleGrantStateCodec.decode(preferences[stateKey])
+                        val next = normalize(transform(current))
+                        preferences[stateKey] = ModuleGrantStateCodec.encode(next)
+                        updated = next
+                    }
+                    writeError = null
+                    requireNotNull(updated).also(::publish)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    writeError = failure.message ?: "Module-grant store write failure"
+                    mutableLoadError.value = writeError
+                    throw failure
+                }
+            }
+
+        private fun publish(state: ModuleGrantState) {
+            mutableState.value = state
+            mutableLoadError.value = writeError
+        }
+
+        private fun publishDecodeFailure(failure: Throwable) {
+            markUnhealthy(failure, "Module-grant store decode failure")
+            mutableState.value = ModuleGrantState()
+        }
+
+        private fun markUnhealthy(failure: Throwable, fallback: String) {
+            mutableLoadError.value = failure.message ?: fallback
+        }
+
+        private fun normalize(state: ModuleGrantState): ModuleGrantState =
+            state.copy(
+                records = state.records
+                    .map { it.copy(grantedCapabilities = it.grantedCapabilities.toSet()) }
+                    .sortedBy { it.identity.key },
+            )
+    }
 
     companion object {
-        const val DEFAULT_FILE_NAME =
-            "modular-module-grants"
+        const val DEFAULT_FILE_NAME = "modular-module-grants"
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val owners = mutableMapOf<DataStore<Preferences>, Owner>()
+
+        private fun ownerFor(dataStore: DataStore<Preferences>): Owner = synchronized(owners) {
+            owners.getOrPut(dataStore) { Owner(dataStore) }
+        }
     }
 }

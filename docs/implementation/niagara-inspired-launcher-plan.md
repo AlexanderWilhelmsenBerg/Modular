@@ -1,6 +1,6 @@
 # Niagara-inspired features implementation plan
 
-**Status** · Phase 1 passed and merged. Phase 2 implementation in progress.  
+**Status** · Phase 1 passed and merged. [Phase 2](https://github.com/AlexanderWilhelmsenBerg/Modular/pull/49) is ready for device testing with [individual preview APKs](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phase-2-preview-0.1.6).  
 **Product contract** · [Feature specifications](../product/niagara-inspired-launcher.md)  
 **Source baseline** · Modular Core 0.1.3, revision [`f442206`](https://github.com/AlexanderWilhelmsenBerg/Modular/tree/f4422064e22ec177bc5673633f12417684b4bfc0)
 

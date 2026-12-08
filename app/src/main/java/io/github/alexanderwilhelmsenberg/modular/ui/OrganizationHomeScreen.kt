@@ -43,6 +43,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.alexanderwilhelmsenberg.modular.R
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
+import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
+import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract
+import android.os.SystemClock
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -76,6 +85,8 @@ internal fun OrganizationHomeScreen(
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
     searchScores: Map<AppKey, Double> = emptyMap(),
+    searchProvider: LauncherSearchClient? = null,
+    searchSources: List<LauncherSearchSource> = emptyList(),
     onOpenSettingsPage: (SettingsPage) -> Unit = { onOpenSettings() },
     onWebSearch: ((String) -> Unit)? = null,
     shortcuts: AndroidLauncherShortcuts? = null,
@@ -118,6 +129,8 @@ internal fun OrganizationHomeScreen(
     val workspaceFocusManager = LocalFocusManager.current
     var homeFocusRequest by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val quickInline = configuration.screenWidthDp >= 360 && density.fontScale <= 1.3f
     var sorterHeaderHeight by remember { mutableIntStateOf(0) }
     val statuses by runtime.signals.statuses.collectAsState()
     var retainedVisibility by remember { mutableStateOf(statuses.mapValues { it.value.eligible }) }
@@ -158,7 +171,8 @@ internal fun OrganizationHomeScreen(
     var pageRequestSerial by remember { mutableIntStateOf(0) }
     var requestedDrawerPage by remember { mutableStateOf<HomePageId?>(null) }
     var drawerRequestSerial by remember { mutableIntStateOf(0) }
-    val searchVisible = workspaceMode && searchQuery.isNotBlank() && sorterController == null
+    var providerScope by remember { mutableStateOf<ProviderSearchAction?>(null) }
+    val searchVisible = workspaceMode && (searchQuery.isNotBlank() || providerScope != null) && sorterController == null
     var activeWorkspaceList by remember { mutableStateOf<LazyListState?>(null) }
     var activeDrawerList by remember { mutableStateOf<LazyListState?>(null) }
     var moduleInteractionActive by remember { mutableStateOf(false) }
@@ -171,7 +185,7 @@ internal fun OrganizationHomeScreen(
     DisposableEffect(Unit) {
         onDispose { currentWidgetVisibilityCallback(false) }
     }
-    val workspaceGesturesEnabled = workspaceMode && workspacePage && searchQuery.isBlank() &&
+    val workspaceGesturesEnabled = workspaceMode && workspacePage && !searchVisible && searchQuery.isBlank() &&
         sorterController == null && !editingSearch && !editingWidgetGrid && !moduleInteractionActive
     fun settle(open: Boolean, immediate: Boolean = false) {
         transitionJob?.cancel()
@@ -310,7 +324,7 @@ internal fun OrganizationHomeScreen(
             }
         }
     }
-    val popupAccess = shortcuts?.let {
+    val popupAccess = shortcuts?.takeIf { sorterController == null }?.let {
         PopupAccess(it, shortcutHost, trailingPopupAccess,
             { key -> snapshot.popups.any { popup -> popup.owner == PopupOwner.App(key) } },
             ::openPopup, { owner -> editPopup = owner }, { app -> shortcutApp = app })
@@ -325,7 +339,7 @@ internal fun OrganizationHomeScreen(
     LaunchedEffect(sorter?.active) { if (sorter != null && !sorter.active) onExitSorter() }
     LaunchedEffect(homeResetToken) {
         openFolderId = null; editingFolderId = null; organizeApp = null; folderAction = null
-        showAppPopup = null; editPopup = null; shortcutApp = null
+        showAppPopup = null; editPopup = null; shortcutApp = null; providerScope = null
         if (workspaceMode && homeResetToken != observedWorkspaceResetToken) {
             editingWidgetGrid = false
             railJump = null
@@ -340,9 +354,10 @@ internal fun OrganizationHomeScreen(
         }
         observedWorkspaceResetToken = homeResetToken
     }
-    BackHandler(enabled = searchQuery.isNotBlank() || sorterController != null || (workspaceMode && vertical.progress > 0f)) {
+    BackHandler(enabled = searchVisible || searchQuery.isNotBlank() || sorterController != null ||
+        (workspaceMode && vertical.progress > 0f)) {
         when {
-            searchQuery.isNotBlank() -> onSearchQueryChange("")
+            searchVisible || searchQuery.isNotBlank() -> { providerScope = null; onSearchQueryChange("") }
             sorterController != null -> onExitSorter()
             else -> settle(false)
         }
@@ -354,7 +369,7 @@ internal fun OrganizationHomeScreen(
         pageName.startsWith("category:") -> HomePageId.Category(pageName.removePrefix("category:"))
         else -> HomePageId.Category(pageName)
     }
-    val pagerGesturesEnabled = !editingSearch && searchQuery.isBlank() && sorter == null &&
+    val pagerGesturesEnabled = !editingSearch && !searchVisible && searchQuery.isBlank() && sorter == null &&
         openFolderId == null && organizeApp == null && folderAction == null &&
         categoryMembers == null && editingFolderId == null && !setupSorter && !editingWidgetGrid &&
         vertical.progress == 0f
@@ -515,6 +530,8 @@ internal fun OrganizationHomeScreen(
                         onAddWidget = { onAddWidget(pageKey) },
                         onEditWorkspace = { onEditWorkspace(pageKey) },
                         onOpenWorkspaceAdvanced = { onOpenWorkspaceAdvanced(pageKey) },
+                        onQuickAction = if (page == HomePageId.Home && snapshot.quickAction != null)
+                            ::openQuickAction else null,
                         widgetLayoutLimits = widgetLayoutLimits,
                         onSaveWidgetGrid = onSaveWidgetGrid,
                         onRemoveWidget = onRemoveWidget,
@@ -669,7 +686,7 @@ internal fun OrganizationHomeScreen(
                         (if (hasFolders) listOf("◇") else emptyList()) + sections.map { it.label }
             }
             if ((pageName == "home" || vertical.progress == 1f) &&
-                searchQuery.isBlank() && !editingSearch && !editingWidgetGrid &&
+                !searchVisible && searchQuery.isBlank() && !editingSearch && !editingWidgetGrid &&
                 !drawerPagerScrolling && alphabet.isNotEmpty()) AlphabetRail(
                 alphabet = alphabet,
                 populated = alphabet.toSet(),
@@ -695,20 +712,88 @@ internal fun OrganizationHomeScreen(
                 val folders = (projection.appListFolders + projection.mostUsedFolders).map { it.definition }
                 LauncherSearchIndex(eligibleApps, folders)
             }
-            val results = remember(searchIndex, searchQuery, searchScores, onWebSearch != null) {
-                if (searchVisible) searchIndex.find(searchQuery, searchScores, onWebSearch != null) else emptyList()
+            val providerRegistry by produceState(emptyList<ProviderSearchAction>(), searchVisible, searchSources, searchProvider) {
+                value = if (searchVisible && searchProvider != null) coroutineScope {
+                    searchSources.take(4).map { source -> async { searchProvider.list(source).orEmpty() } }
+                        .awaitAll().flatten()
+                } else emptyList()
             }
-            var selectedResult by remember(searchQuery) { mutableIntStateOf(0) }
+            val scoped = providerScope
+            LaunchedEffect(scoped, searchSources) {
+                if (scoped == null) return@LaunchedEffect
+                if (scoped.source !in searchSources) {
+                    providerScope = null
+                    onSearchQueryChange("")
+                    return@LaunchedEffect
+                }
+                delay((scoped.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                providerScope = null
+                onSearchQueryChange("")
+            }
+            var submission by remember(scoped, searchQuery) { mutableIntStateOf(0) }
+            var scopedResults by remember(scoped, searchQuery) { mutableStateOf<List<ProviderSearchAction>?>(null) }
+            var providerBusy by remember(scoped, searchQuery) { mutableStateOf(false) }
+            var providerFailed by remember(scoped, searchQuery) { mutableStateOf(false) }
+            LaunchedEffect(scoped, searchQuery, submission, searchSources) {
+                if (scoped == null || scoped.source !in searchSources || submission == 0) return@LaunchedEffect
+                providerBusy = true
+                providerFailed = false
+                scopedResults = searchProvider?.query(scoped, searchQuery.trim())
+                providerFailed = scopedResults == null
+                providerBusy = false
+            }
+            val results = remember(searchIndex, searchQuery, searchScores, onWebSearch != null, scoped,
+                scopedResults, providerRegistry, searchVisible, searchSources) {
+                when {
+                    !searchVisible -> emptyList()
+                    scoped != null -> scopedResults.orEmpty().filter { it.source in searchSources }
+                        .map(LauncherSearchResult::Provider)
+                    else -> {
+                        val needle = searchText(searchQuery)
+                        val local = searchIndex.find(searchQuery, searchScores, web = false)
+                        val commands = providerRegistry.filter {
+                            it.source in searchSources && it.expiresAt > SystemClock.elapsedRealtime() &&
+                                (needle in searchText(it.row.title) || needle in searchText(it.row.keywords))
+                        }.map(LauncherSearchResult::Provider)
+                        local + commands + listOfNotNull(LauncherSearchResult.Web.takeIf { onWebSearch != null })
+                    }
+                }
+            }
+            var selectedResult by remember(searchQuery, scoped) { mutableIntStateOf(0) }
             fun dismissSearch() {
                 keyboard?.hide()
                 focusManager.clearFocus()
+                providerScope = null
                 onSearchQueryChange("")
+            }
+            fun submitScope() {
+                if (!providerBusy && !searchQuery.isBlank()) {
+                    submission++
+                    keyboard?.hide()
+                }
             }
             fun selectResult(result: LauncherSearchResult) {
                 val query = searchQuery
-                if (result is LauncherSearchResult.Calculation) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Result", result.value))
-                    return
+                when (result) {
+                    is LauncherSearchResult.Calculation -> {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Result", result.value))
+                        return
+                    }
+                    is LauncherSearchResult.Provider -> {
+                        if (result.action.row.scope) {
+                            if (result.action.source !in searchSources ||
+                                result.action.expiresAt <= SystemClock.elapsedRealtime()) return
+                            providerScope = result.action
+                            onSearchQueryChange("")
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        } else scope.launch {
+                            if (searchProvider?.open(result.action) == true) dismissSearch()
+                            else Toast.makeText(context, "Add-on action expired or is unavailable.", Toast.LENGTH_SHORT).show()
+                        }
+                        return
+                    }
+                    else -> Unit
                 }
                 dismissSearch()
                 when (result) {
@@ -716,15 +801,30 @@ internal fun OrganizationHomeScreen(
                     is LauncherSearchResult.Folder -> openFolderId = result.folder.id
                     is LauncherSearchResult.Destination -> onOpenSettingsPage(result.page)
                     LauncherSearchResult.Web -> onWebSearch?.invoke(query.trim())
-                    is LauncherSearchResult.Calculation -> Unit
+                    else -> Unit
                 }
             }
             BackHandler(enabled = editingSearch) {
                 if (searchVisible) dismissSearch() else { keyboard?.hide(); focusManager.clearFocus() }
             }
-            if (searchVisible) LauncherSearchResults(results, selectedResult, ::selectResult,
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp))
+            if (searchVisible) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)) {
+                if (scoped != null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(scoped.row.title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1)
+                        TextButton(onClick = ::submitScope, enabled = searchQuery.isNotBlank() && !providerBusy) { Text("Search") }
+                        TextButton(onClick = ::dismissSearch) { Text("Close") }
+                    }
+                }
+                LauncherSearchResults(results, selectedResult, ::selectResult, Modifier.weight(1f).fillMaxWidth(),
+                    emptyLabel = when {
+                        scoped == null -> "No results"
+                        providerBusy -> "Searching…"
+                        providerFailed -> "Could not search this add-on. Try again."
+                        scopedResults == null -> "Enter a query and tap Search."
+                        else -> "No results"
+                    })
+            }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
                 .background(if (wallpaperMode) Color.Black.copy(alpha = 0.65f) else MaterialTheme.colorScheme.background),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -745,7 +845,7 @@ internal fun OrganizationHomeScreen(
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.width(72.dp).testTag(if (vertical.progress < 1f) "workspace-apps-action" else "workspace-home-action"),
                 ) { Text(if (vertical.progress < 1f) "Apps" else "Home", maxLines = 1) }
-                if (snapshot.quickAction != null && pageName == "home" && vertical.progress == 0f &&
+                if (quickInline && snapshot.quickAction != null && pageName == "home" && vertical.progress == 0f &&
                     !searchVisible && !editingSearch && !editingWidgetGrid) {
                     Box(Modifier.size(48.dp).combinedClickable(
                         onClick = ::openQuickAction,
@@ -760,15 +860,19 @@ internal fun OrganizationHomeScreen(
                 Box(Modifier.weight(1f)) {
                     HomeBottomControls(
                         query = searchQuery,
-                        onQueryChange = onSearchQueryChange,
+                        onQueryChange = { onSearchQueryChange(it.take(LauncherSearchContract.MAX_QUERY_LENGTH)) },
                         focusRequester = focusRequester,
                         onEditingChange = { editingSearch = it },
                         onSearchAction = {
-                            results.getOrNull(selectedResult)?.let(::selectResult)
+                            if (scoped != null && scopedResults == null) submitScope()
+                            else results.getOrNull(selectedResult)?.let(::selectResult)
                                 ?: run { keyboard?.hide(); focusManager.clearFocus() }
                         },
                         onSearchKey = { key ->
-                            if (results.isEmpty()) false
+                            if (scoped != null && scopedResults == null && (key == Key.Enter || key == Key.NumPadEnter)) {
+                                submitScope()
+                                true
+                            } else if (results.isEmpty()) false
                             else when (key) {
                                 Key.DirectionDown -> { selectedResult = (selectedResult + 1).coerceAtMost(results.lastIndex); true }
                                 Key.DirectionUp -> { selectedResult = (selectedResult - 1).coerceAtLeast(0); true }

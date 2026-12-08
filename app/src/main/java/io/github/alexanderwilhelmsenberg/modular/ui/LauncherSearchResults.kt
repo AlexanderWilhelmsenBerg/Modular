@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.R
 import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
 
 @Composable
 internal fun LauncherSearchResults(
@@ -27,6 +28,7 @@ internal fun LauncherSearchResults(
     selection: Int,
     onSelect: (LauncherSearchResult) -> Unit,
     modifier: Modifier = Modifier,
+    emptyLabel: String = "No results",
 ) {
     val list = rememberLazyListState()
     LaunchedEffect(selection, results) {
@@ -37,7 +39,7 @@ internal fun LauncherSearchResults(
         state = list, contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         if (results.isEmpty()) item {
-            Text("No results", Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            Text(emptyLabel, Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         itemsIndexed(results, key = { _, result -> result.key }) { index, result ->
@@ -86,4 +88,11 @@ internal fun SearchSourceSettings(
     SettingsRow("App row pop-up button", "Show a button beside apps with a pop-up", SettingsIcon.APPS,
         onClick = { setTrailingPopupAccess(!trailingPopupAccess) },
         trailing = { androidx.compose.material3.Switch(trailingPopupAccess, null) })
+}
+
+@Composable
+internal fun ProviderSearchSetting(source: LauncherSearchSource, enabled: Boolean, toggle: () -> Unit) {
+    SettingsRow(source.name, "Show add-on actions. Send text only when you submit a search in this source.",
+        SettingsIcon.ADDONS, onClick = toggle,
+        trailing = { androidx.compose.material3.Switch(enabled, null) })
 }

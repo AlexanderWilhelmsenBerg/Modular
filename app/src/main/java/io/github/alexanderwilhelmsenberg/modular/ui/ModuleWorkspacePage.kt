@@ -90,7 +90,7 @@ import kotlinx.coroutines.android.asCoroutineDispatcher
 import org.json.JSONObject
 
 /** Binder calls may block past their deadline. Four workers cap retained threads and requests. */
-private object SurfaceBinderCalls {
+internal object SurfaceBinderCalls {
     private val slots = Semaphore(4)
     private val workers = Executors.newFixedThreadPool(4) { task ->
         Thread(task, "workspace-surface-binder").apply { isDaemon = true }

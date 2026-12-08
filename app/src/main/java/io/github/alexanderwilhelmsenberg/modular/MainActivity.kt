@@ -34,6 +34,8 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceHomeContro
 import io.github.alexanderwilhelmsenberg.modular.appearance.HomeBackground
 import io.github.alexanderwilhelmsenberg.modular.appearance.applyHomeWindowAppearance
 import io.github.alexanderwilhelmsenberg.modular.capabilities.FeaturedAppsClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedController
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedState
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
@@ -424,6 +426,30 @@ class MainActivity : ComponentActivity() {
                     val availableRoutes by capabilityRouter.routes.collectAsState()
                     val contexts by contextManager.contexts.collectAsState()
                     val activeContext by contextManager.active.collectAsState()
+                    var searchGrants by remember {
+                        mutableStateOf(searchPreferences.getStringSet("providers", emptySet()).orEmpty().toSet())
+                    }
+                    val searchSources = remember(availableRoutes, activeContext, identityRevision) {
+                        availableRoutes.filter { it.capability == StandardCapabilities.LauncherSearch }.mapNotNull { route ->
+                            val component = route.component ?: return@mapNotNull null
+                            val identity = modulePageIdentityResolver.resolve(component.packageName).getOrNull()
+                                ?: return@mapNotNull null
+                            val instance = activeContext.resolvedBindings
+                                .firstOrNull { it.route == route }?.instance
+                            LauncherSearchSource(route, instance, identity.key)
+                        }.take(16)
+                    }
+                    val providerSearch = remember {
+                        LauncherSearchClient(capabilityRouter) { source ->
+                            source.route in capabilityRouter.routes.value &&
+                                source.grantKey in searchPreferences.getStringSet("providers", emptySet()).orEmpty() &&
+                                contextManager.active.value.resolvedBindings.firstOrNull {
+                                    it.route == source.route
+                                }?.instance == source.instance &&
+                                modulePageIdentityResolver.resolve(source.component.packageName)
+                                    .getOrNull()?.key == source.identity
+                        }
+                    }
                     val activationError by
                         contextManager.activationError.collectAsState()
                     val compositionLoadError by
@@ -614,6 +640,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } },
                                 searchScores = searchScores,
+                                searchProvider = providerSearch,
+                                searchSources = searchSources.filter { it.grantKey in searchGrants },
                                 shortcuts = shortcuts,
                                 shortcutHost = homeRoleHeld,
                                 trailingPopupAccess = trailingPopupAccess,
@@ -681,6 +709,14 @@ class MainActivity : ComponentActivity() {
                                 }, trailingPopupAccess) { enabled ->
                                     searchPreferences.edit().putBoolean("trailing_popup", enabled).apply()
                                     trailingPopupAccess = enabled
+                                }
+                                searchSources.forEach { source ->
+                                    val enabled = source.grantKey in searchGrants
+                                    io.github.alexanderwilhelmsenberg.modular.ui.ProviderSearchSetting(source, enabled) {
+                                        val updated = if (enabled) searchGrants - source.grantKey else searchGrants + source.grantKey
+                                        searchPreferences.edit().putStringSet("providers", updated).apply()
+                                        searchGrants = updated
+                                    }
                                 }
                             },
                             quickActionContent = {

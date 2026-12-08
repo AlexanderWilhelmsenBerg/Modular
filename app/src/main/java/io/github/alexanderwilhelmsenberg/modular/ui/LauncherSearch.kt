@@ -1,6 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 import java.math.BigDecimal
@@ -38,6 +39,12 @@ internal sealed interface LauncherSearchResult {
         override val key = "calculator"
         override val label = value
         override val detail = "Copy result"
+    }
+
+    data class Provider(val action: ProviderSearchAction) : LauncherSearchResult {
+        override val key = "provider:${action.source.stableId}:${action.row.id}"
+        override val label = action.row.title
+        override val detail = action.source.name
     }
 
     data object Web : LauncherSearchResult {

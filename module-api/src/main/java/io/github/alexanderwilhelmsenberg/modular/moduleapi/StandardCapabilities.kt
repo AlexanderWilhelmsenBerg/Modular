@@ -6,6 +6,7 @@ package io.github.alexanderwilhelmsenberg.modular.moduleapi
 object StandardCapabilities {
     val AppsSort = CapabilityId("modular.apps.sort", 1)
     val AppsFeatured = CapabilityId("modular.apps.featured", 1)
+    val LauncherSearch = CapabilityId("modular.launcher.search", 1)
     /** @deprecated Use [WorkspaceSurface] for independently rendered module UI. */
     @Deprecated("Use WorkspaceSurface")
     val WorkspacePage = CapabilityId("modular.workspace.page", 1)

@@ -16,6 +16,9 @@ class FilesModuleService : BaseModuleService() {
     private val controller get() = (application as FilesApplication).pageController
 
     override fun createCapability(context: ModuleInstanceContext, capabilityId: String): IBinder? {
+        if (capabilityId == StandardCapabilities.LauncherSearch.wireValue) {
+            return FilesLauncherSearch(this, context, (application as FilesApplication).repository)
+        }
         if (capabilityId == StandardCapabilities.WorkspaceSurface.wireValue) {
             return FilesSurfaceEndpoint(this, context)
         }

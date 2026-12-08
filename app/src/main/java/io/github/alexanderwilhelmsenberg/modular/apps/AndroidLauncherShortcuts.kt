@@ -23,7 +23,7 @@ internal class AndroidLauncherShortcuts(context: Context) {
                     LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
             )
             launcher.getShortcuts(query, profile).orEmpty().asSequence()
-                .filter { it.isEnabled && (it.activity == null || it.activity.className == app.activityName) }
+                .filter { it.isEnabled && (it.activity?.className ?: app.activityName) == app.activityName }
                 .filter { it.id.length in 1..256 && it.id.none(Char::isISOControl) }
                 .map {
                     val label = it.shortLabel.toString().filterNot(Char::isISOControl).take(160).trim()

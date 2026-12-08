@@ -36,7 +36,7 @@ jobs:
           bash scripts/create-ci-keystore.sh
       - name: Build Core and publish the SDK to a Maven folder
         run: |
-          gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest             :addon-files:assembleDebug :module-api:publishReleasePublicationToSdkRepositoryRepository             :module-sdk:publishReleasePublicationToSdkRepositoryRepository --stacktrace
+          gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest             :addon-files:assembleDebug :test-launcher-app:assembleDebug :module-api:publishReleasePublicationToSdkRepositoryRepository             :module-sdk:publishReleasePublicationToSdkRepositoryRepository --stacktrace
       - name: Build independent providers from the published SDK
         env:
           MODULAR_SDK_REPOSITORY: ${{ github.workspace }}/build/sdk-repository
@@ -58,12 +58,13 @@ jobs:
           script: |
             adb install app/build/outputs/apk/debug/app-debug.apk
             adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb install test-launcher-app/build/outputs/apk/debug/test-launcher-app-debug.apk
             adb install examples/standalone-page-addon/app/build/outputs/apk/v2/debug/app-v2-debug.apk
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am force-stop com.google.android.apps.nexuslauncher
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.LauncherSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.backup.BackupRestoreIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > phase2-device.log
             cat phase2-device.log
-            grep -Eq '^OK \(3 tests\)' phase2-device.log
+            grep -Eq '^OK \(4 tests\)' phase2-device.log
             adb install examples/standalone-contacts-addon/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n io.github.alexanderwilhelmsenberg.modular.contacts/.ContactsSettingsActivity
             adb shell uiautomator dump /sdcard/contacts.xml

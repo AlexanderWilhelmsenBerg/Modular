@@ -1,10 +1,13 @@
 package io.github.alexanderwilhelmsenberg.modular.backup
 
 import android.content.ContentValues
+import android.content.ComponentName
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceSettingsStore
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCatalog
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCustomizationStore
@@ -13,6 +16,8 @@ import io.github.alexanderwilhelmsenberg.modular.organization.FolderVisibilityMo
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
+import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceFixtureProvider
+import io.github.alexanderwilhelmsenberg.modular.widgets.WorkspaceWidgetController
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
 import java.io.File
 import java.util.UUID
@@ -20,8 +25,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -45,6 +52,11 @@ class BackupRestoreIntegrationTest {
         fun controller() = BackupController(context, scope, organization, customizations, appearance,
             catalog = { AppCatalog() }, providers = { emptySet() }, journal = journal)
         val backup = controller()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val provider = ComponentName(instrumentation.context, WorkspaceFixtureProvider::class.java)
+        val widgetController = withContext(Dispatchers.Main) {
+            WorkspaceWidgetController(context, organization, CoroutineScope(scope.coroutineContext + Dispatchers.Main))
+        }
         val resolver = context.contentResolver
         val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "modular-backup-test-$id.json")
@@ -53,7 +65,7 @@ class BackupRestoreIntegrationTest {
         try {
             backup.initialize()
             appearance.replaceBackupAppearance(BackupAppearance(BackupTheme.AMOLED))
-            val widget = WorkspaceWidget(42, "home", "example.calendar/example.calendar.Widget",
+            val widget = WorkspaceWidget(42, "home", provider.flattenToString(),
                 heightDp = 288, columnSpan = 2, rowSpan = 3, gridColumn = 1, gridRow = 2)
             organization.update(OrganizationBatch(listOf(
                 OrganizationEdit.CreateFolder(FolderDefinition("media", "Media",
@@ -86,6 +98,20 @@ class BackupRestoreIntegrationTest {
             assertTrue(placeholder.appWidgetId < 0)
             assertEquals(widget.columnSpan to widget.rowSpan, placeholder.columnSpan to placeholder.rowSpan)
             assertEquals(BackupTheme.AMOLED, appearance.readBackupAppearance().theme)
+            val command = instrumentation.uiAutomation.executeShellCommand("appwidget grantbind --package ${context.packageName}")
+            ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+            withContext(Dispatchers.Main) { widgetController.reconnectWidget(placeholder) }
+            val reconnected = withTimeout(15_000) {
+                organization.snapshots.first { snapshot -> snapshot.widgets.singleOrNull()?.appWidgetId?.let { it > 0 } == true }
+                    .widgets.single()
+            }
+            assertEquals(placeholder.gridColumn to placeholder.gridRow, reconnected.gridColumn to reconnected.gridRow)
+            assertEquals(placeholder.columnSpan to placeholder.rowSpan, reconnected.columnSpan to reconnected.rowSpan)
+            assertNotNull(widgetController.providerInfo(reconnected))
+            withTimeout(15_000) {
+                while (io.github.alexanderwilhelmsenberg.modular.widgets.WidgetStageJournal(context).read() != null) delay(20)
+            }
+            widgetController.removeWidgetAndAwait(reconnected.appWidgetId).getOrThrow()
             val reopened = controller()
             reopened.initialize()
             assertTrue(reopened.state.value.hasUndo)
@@ -102,6 +128,8 @@ class BackupRestoreIntegrationTest {
             assertEquals(BackupTheme.LIGHT, appearance.readBackupAppearance().theme)
             assertNull(journal.read().pending)
         } finally {
+            val command = instrumentation.uiAutomation.executeShellCommand("appwidget revokebind --package ${context.packageName}")
+            ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
             resolver.delete(document, null, null)
             scope.cancel()
             files.deleteRecursively()

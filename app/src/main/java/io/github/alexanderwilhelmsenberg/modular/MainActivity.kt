@@ -644,6 +644,12 @@ class MainActivity : ComponentActivity() {
                                 BackupSettings(backups, organizationSnapshot.widgets, organizationSnapshot.folders,
                                     widgetController::reconnectWidget, openFolders)
                             },
+                            onBackupBack = {
+                                if (backupState.preview != null) {
+                                    backups.closePreview()
+                                    true
+                                } else false
+                            },
                             updateState = updateState,
                             onCheckUpdates = { updates.refresh(force = true) },
                             onInstallUpdate = ::requestUpdate,

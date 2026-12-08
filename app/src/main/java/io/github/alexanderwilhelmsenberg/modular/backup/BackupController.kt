@@ -76,7 +76,8 @@ internal class BackupController(
             val file = captureBackupLayout(layout, mostUsed, customization, appearance.readBackupAppearance(),
                 primarySerial, System.currentTimeMillis()) { widget ->
                 widget.restoreProfileSerial ?: widget.takeIf { it.hostToken == hostToken }?.let {
-                    manager.getAppWidgetInfo(it.appWidgetId)?.profile?.let(users::getSerialNumberForUser)
+                    runCatching { manager.getAppWidgetInfo(it.appWidgetId)?.profile }
+                        .getOrNull()?.let(users::getSerialNumberForUser)
                 }
             }
             PortableBackupCodec.encode(file)
@@ -91,7 +92,7 @@ internal class BackupController(
     }
 
     fun reviewUnmapped() = launch("Could not open the saved profile review.") {
-        journal.read().unmapped?.let { showPreview(it, emptyMap()) }
+        journal.read().unmapped?.let { showPreview(it.file, it.mappings) }
     }
 
     fun mapProfile(id: String, serial: Long?) = launch("Could not map that profile.") {
@@ -112,12 +113,19 @@ internal class BackupController(
 
     fun restore() = launch("Could not restore this backup. Check the layout and try again.") {
         val backup = candidate ?: return@launch
-        val mappings = currentMappings(backup, state.value.mappings)
+        val previousMappings = state.value.mappings
+        val mappings = currentMappings(backup, previousMappings)
+        if (mappings != previousMappings) {
+            showPreview(backup, mappings)
+            mutableState.update { it.copy(message = "Available profiles changed. Review the updated mapping.") }
+            return@launch
+        }
         val restored = restoreBackupLayout(backup, mappings)
         val records = organization.prepareBackupRecords(restored.organization, backup.mostUsed.enabled,
             backup.mostUsed.days, backup.mostUsed.suggestedCount)
+        val unmapped = if (backup.profiles.any { it.id !in mappings }) UnmappedBackup(backup, mappings) else null
         val newState = LocalBackupState(records, appCustomizations.encodeBackupCustomization(restored.customizations),
-            backup.appearance, unmapped = backup.takeIf { file -> file.profiles.any { it.id !in mappings } })
+            backup.appearance, unmapped = unmapped)
         withContext(NonCancellable) {
             BackupWriteGate.transaction {
                 check(!BackupWriteGate.recoveryRequired)

@@ -35,13 +35,16 @@ internal object BackupWriteGate {
 internal data class BackupOrganizationRecords(val organization: String?, val mostUsed: String?)
 
 @Serializable
+internal data class UnmappedBackup(val file: PortableBackup, val mappings: Map<String, Long>)
+
+@Serializable
 internal data class LocalBackupState(
     val organization: BackupOrganizationRecords,
     val customization: String?,
     val appearance: BackupAppearance,
     val ruleIds: List<String> = emptyList(),
     val widgetIds: List<Int> = emptyList(),
-    val unmapped: PortableBackup? = null,
+    val unmapped: UnmappedBackup? = null,
 )
 
 /** A pending target is replayed before the launcher loads settings after process death. */
@@ -49,7 +52,7 @@ internal data class LocalBackupState(
 internal data class BackupJournalRecord(
     val pending: LocalBackupState? = null,
     val undo: LocalBackupState? = null,
-    val unmapped: PortableBackup? = null,
+    val unmapped: UnmappedBackup? = null,
 )
 
 internal class BackupJournal(target: File) {

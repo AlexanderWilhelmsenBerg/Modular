@@ -110,6 +110,7 @@ internal fun ModularApp(
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
     backupContent: @Composable (() -> Unit) -> Unit = {},
+    onBackupBack: () -> Boolean = { false },
     corePackageName: String = "io.github.alexanderwilhelmsenberg.modular",
     initialPage: SettingsPage = SettingsPage.ROOT,
     pageRequest: Int = 0,
@@ -124,7 +125,7 @@ internal fun ModularApp(
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
             SettingsPage.HOME_GRID -> SettingsPage.HOME
             SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
-            SettingsPage.BACKUP -> SettingsPage.ADVANCED
+            SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
         }
     }

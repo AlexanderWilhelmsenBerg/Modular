@@ -166,7 +166,7 @@ internal fun restoreBackupLayout(
     )
 }
 
-private fun BackupComponent.flattened() = "$packageName/$className"
+internal fun BackupComponent.flattened() = "$packageName/$className"
 
 private fun splitComponent(value: String): BackupComponent {
     val packageName = value.substringBefore('/')

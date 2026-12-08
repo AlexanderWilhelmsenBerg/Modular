@@ -59,7 +59,8 @@ internal object PortableBackupCodec {
         val categories = uniqueIds(backup.categories.map { it.id }, 64)
         val folders = uniqueIds(backup.folders.map { it.id }, 128)
         val widgetPages = uniqueIds(backup.widgetPages.map { it.id }, 32)
-        val modulePages = uniqueIds(backup.modulePages.map { it.id }, 16)
+        val modulePages = backup.modulePages.map { it.id }
+        require(unique(modulePages, 16)) { "Invalid or duplicate add-on placements" }
         validateNames(backup.categories.map { it.name })
         validateNames(backup.folders.map { it.name })
         validateNames(backup.widgetPages.map { it.name })
@@ -86,7 +87,9 @@ internal object PortableBackupCodec {
             "Invalid app reference"
         }
         require(backup.modulePages.all {
-            it.component.valid() && validText(it.name, 120) && validText(it.providerId, 160) &&
+            // Older Home pages used the entire flattened component as their placement ID.
+            (validText(it.id, 128) || (it.id.length <= 512 && it.id == it.component.flattened())) &&
+                it.component.valid() && validText(it.name, 120) && validText(it.providerId, 160) &&
                 unique(it.signingDigests, 6) && it.signingDigests.all(digest::matches)
         }) { "Invalid add-on placement" }
         require(backup.widgets.size <= 128 && backup.widgets.all { widget ->

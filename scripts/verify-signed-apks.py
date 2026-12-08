@@ -32,6 +32,9 @@ DASHBOARD_MODULES = {
     "proxmox": ("addon-proxmox", "io.github.alexanderwilhelmsenberg.modular.addon.proxmox"),
 }
 
+def selected_variants(channel):
+    return ("debug", "release") if channel == "both" else (channel,)
+
 
 def artifact_modules(core_only=False, include_files=False, files_only=False, include_home_addons=False, dashboard_only=None, addons_only=False):
     if addons_only:
@@ -58,6 +61,7 @@ def artifact_modules(core_only=False, include_files=False, files_only=False, inc
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--expected-certificates", type=Path)
+    parser.add_argument("--channel", choices=("both", "debug", "release"), default="both")
     parser.add_argument("--core-only", action="store_true", help="Verify only Core debug and release APKs")
     parser.add_argument("--include-files", action="store_true", help="Also verify Modular Files debug and release APKs")
     parser.add_argument("--files-only", action="store_true", help="Verify only Files; Core need not be built or installed")
@@ -82,7 +86,7 @@ def main():
                artifact_modules(args.core_only, args.include_files, args.files_only,
                                 args.include_home_addons, args.dashboard_only, args.add_ons_only))
     for module, base_id in modules:
-        for variant in ("debug", "release"):
+        for variant in selected_variants(args.channel):
             apk = Path(module) / f"build/outputs/apk/{variant}/{module}-{variant}.apk"
             output = subprocess.check_output([android_tool("apksigner"), "verify", "--verbose", "--print-certs", apk], text=True)
             try:
@@ -109,7 +113,7 @@ def main():
             if debuggable != (variant == "debug"):
                 raise SystemExit(f"Wrong debuggable flag: {apk}")
             print(f"Verified {identity}: {variant} signer {digest}")
-    if signers["debug"] == signers["release"]:
+    if args.channel == "both" and signers["debug"] == signers["release"]:
         raise SystemExit("Debug and release must have different signing certificates")
 
 

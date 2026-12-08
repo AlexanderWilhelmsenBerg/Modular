@@ -456,7 +456,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val enabledSearchSources = searchSources.filter { it.grantKey in searchGrants }
-                    val searching = !settingsVisible && homeSearchQuery.isNotBlank()
+                    var scopedSearchOpen by remember { mutableStateOf(false) }
+                    val searching = !settingsVisible && (homeSearchQuery.isNotBlank() || scopedSearchOpen)
                     val searchActions by produceState(emptyList<ProviderSearchAction>(), enabledSearchSources, searching) {
                         value = emptyList()
                         if (!searching) return@produceState
@@ -481,10 +482,25 @@ class MainActivity : ComponentActivity() {
                     // by its persisted context; the built-in launcher requires no module.
                     LaunchedEffect(settingsVisible, modules, activeContext.context, instances,
                         organizationSnapshot.modulePages, lastWorkspacePlacement,
-                        identityRevision) {
+                        identityRevision, searching, searchGrants) {
                         val providerIds = activeContext.context?.bindings.orEmpty().mapNotNull { binding ->
                             instances.firstOrNull { it.id == binding.instanceId }?.providerId
                         }.toSet()
+                        val configuredSearch = activeContext.context?.bindings
+                            ?.firstOrNull { it.capability == StandardCapabilities.LauncherSearch }
+                            ?.let { binding -> instances.firstOrNull { it.id == binding.instanceId } }
+                        // Search settings discover sources. A search can then hold a session
+                        // for each opted-in provider even when its Home page is off screen.
+                        val searchComponents = if (searching && searchGrants.isNotEmpty()) modules.asSequence()
+                            .filter { module -> module.enabled &&
+                                StandardCapabilities.LauncherSearch.wireValue in module.descriptor?.providedCapabilities.orEmpty() }
+                            .filter { module ->
+                                val instanceId = configuredSearch?.takeIf { it.providerId == module.moduleId }?.id.orEmpty()
+                                val componentKey = "|${module.component.flattenToString()}:$instanceId"
+                                searchGrants.any { it.endsWith(componentKey) } &&
+                                    modulePageIdentityResolver.resolve(module.component.packageName).getOrNull()
+                                        ?.let { it.key + componentKey in searchGrants } == true
+                            }.map { it.component }.toSet() else emptySet()
                         moduleRegistry.setConnectionDemand(
                             if (settingsVisible) null else modules.filter { module ->
                                 (module.moduleId ?: moduleRegistry.managementStore.knownProviderId(module.component)) in providerIds
@@ -497,7 +513,7 @@ class MainActivity : ComponentActivity() {
                                                         .getOrNull()?.key,
                                                 )
                                         })
-                            }.map { it.component }.toSet(),
+                            }.map { it.component }.toSet() + searchComponents,
                         )
                     }
 
@@ -657,6 +673,7 @@ class MainActivity : ComponentActivity() {
                                 searchProvider = providerSearch,
                                 searchSources = enabledSearchSources,
                                 searchActions = searchActions,
+                                onScopedSearchChanged = { scopedSearchOpen = it },
                                 shortcuts = shortcuts,
                                 shortcutHost = homeRoleHeld,
                                 trailingPopupAccess = trailingPopupAccess,

@@ -43,9 +43,9 @@ class LauncherSearchIntegrationTest {
         waitFor(tag)
         rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnLongClick)
         waitFor("app-action:shortcuts")
-        rule.onNodeWithTag("app-action:shortcuts").performClick()
+        rule.onNodeWithTag("app-action:shortcuts").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Fixture shortcut").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Pin to pop-up").performClick()
+        rule.onNodeWithText("Pin to pop-up").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Edit pop-up").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Fixture shortcut").assertIsDisplayed()
     }

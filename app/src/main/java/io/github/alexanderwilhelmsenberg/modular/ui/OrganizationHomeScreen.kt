@@ -86,6 +86,7 @@ internal fun OrganizationHomeScreen(
     searchProvider: LauncherSearchClient? = null,
     searchSources: List<LauncherSearchSource> = emptyList(),
     searchActions: List<ProviderSearchAction> = emptyList(),
+    onScopedSearchChanged: (Boolean) -> Unit = {},
     onOpenSettingsPage: (SettingsPage) -> Unit = { onOpenSettings() },
     onWebSearch: ((String) -> Unit)? = null,
     shortcuts: AndroidLauncherShortcuts? = null,
@@ -171,6 +172,9 @@ internal fun OrganizationHomeScreen(
     var requestedDrawerPage by remember { mutableStateOf<HomePageId?>(null) }
     var drawerRequestSerial by remember { mutableIntStateOf(0) }
     var providerScope by remember { mutableStateOf<ProviderSearchAction?>(null) }
+    val scopedSearchCallback by rememberUpdatedState(onScopedSearchChanged)
+    SideEffect { scopedSearchCallback(providerScope != null) }
+    DisposableEffect(Unit) { onDispose { scopedSearchCallback(false) } }
     val searchVisible = workspaceMode && (searchQuery.isNotBlank() || providerScope != null) && sorterController == null
     var activeWorkspaceList by remember { mutableStateOf<LazyListState?>(null) }
     var activeDrawerList by remember { mutableStateOf<LazyListState?>(null) }
@@ -818,7 +822,7 @@ internal fun OrganizationHomeScreen(
                     }
                 }
                 LauncherSearchResults(results, selectedResult, ::selectResult, Modifier.weight(1f).fillMaxWidth(),
-                    emptyLabel = when {
+                    showAppIcons = showAppIcons, emptyLabel = when {
                         scoped == null -> "No results"
                         providerBusy -> "Searching…"
                         providerFailed -> "Could not search this add-on. Try again."

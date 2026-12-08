@@ -30,6 +30,7 @@ internal fun LauncherSearchResults(
     selection: Int,
     onSelect: (LauncherSearchResult) -> Unit,
     modifier: Modifier = Modifier,
+    showAppIcons: Boolean = true,
     emptyLabel: String = "No results",
     onAppActions: (io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp) -> Unit = {},
 ) {
@@ -60,7 +61,7 @@ internal fun LauncherSearchResults(
             ) {
                 Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                     when (result) {
-                        is LauncherSearchResult.App -> rememberAppIcon(result.app)?.let {
+                        is LauncherSearchResult.App -> if (showAppIcons) rememberAppIcon(result.app)?.let {
                             Image(it, null, Modifier.fillMaxSize())
                         }
                         else -> Icon(painterResource(when (result) {

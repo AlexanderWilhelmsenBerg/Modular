@@ -100,6 +100,6 @@ internal fun SearchSourceSettings(
 @Composable
 internal fun ProviderSearchSetting(source: LauncherSearchSource, enabled: Boolean, toggle: () -> Unit) {
     SettingsRow(source.name, "Show add-on actions. Send text only when you submit a search in this source.",
-        SettingsIcon.ADDONS, onClick = toggle,
+        SettingsIcon.ADDONS, Modifier.testTag("search-source:${source.stableId}"), onClick = toggle,
         trailing = { androidx.compose.material3.Switch(enabled, null) })
 }

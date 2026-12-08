@@ -10,8 +10,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.printToLog
+import org.junit.Assert.assertTrue
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +38,7 @@ class LauncherSearchIntegrationTest {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("Visibility fixture").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Visibility fixture").performTouchInput { longClick() }
+        rule.onNodeWithText("Visibility fixture").performSemanticsAction(SemanticsActions.OnLongClick)
         waitFor("app-action:shortcuts")
         rule.onNodeWithTag("app-action:shortcuts").performClick()
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Fixture shortcut").fetchSemanticsNodes().isNotEmpty() }
@@ -56,19 +59,30 @@ class LauncherSearchIntegrationTest {
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText("Independent surface test module").fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText("Independent surface test module").performClick()
+        val source = rule.onNodeWithTag("search-source:io.github.alexanderwilhelmsenberg.modular.testsurface/" +
+            "io.github.alexanderwilhelmsenberg.modular.testsurface.SurfaceModuleService:")
+        source.performSemanticsAction(SemanticsActions.OnClick)
+        rule.runOnIdle {
+            assertTrue(rule.activity.getSharedPreferences("launcher_search", 0).getStringSet("providers", emptySet())
+                .orEmpty().isNotEmpty())
+        }
         rule.onNodeWithTag("settings-back").performClick()
         rule.onNodeWithTag("settings-back").performClick()
 
         waitFor("home-search-field")
         rule.onNodeWithTag("home-search-field").performClick().performTextInput("Search sample")
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithText("Search sample dashboard").fetchSemanticsNodes().isNotEmpty()
+        try {
+            rule.waitUntil(15_000) {
+                rule.onAllNodesWithText("Search sample dashboard").fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Exception) {
+            rule.onRoot().printToLog("LauncherSearchTest")
+            throw failure
         }
-        rule.onNodeWithText("Search sample dashboard").performClick()
+        rule.onNodeWithText("Search sample dashboard").performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithTag("home-search-field").performTextInput("sample")
         rule.onNodeWithText("Sample record").assertDoesNotExist()
-        rule.onNodeWithText("Search", substring = false).performClick()
+        rule.onNodeWithText("Search", substring = false).performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Sample record").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Sample record").assertIsDisplayed()
     }

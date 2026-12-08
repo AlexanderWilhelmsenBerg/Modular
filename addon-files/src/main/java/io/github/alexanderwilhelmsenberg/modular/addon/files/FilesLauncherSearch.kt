@@ -3,11 +3,10 @@ package io.github.alexanderwilhelmsenberg.modular.addon.files
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Binder
 import android.os.SystemClock
 import io.github.alexanderwilhelmsenberg.modular.addon.files.storage.Cancellation
 import io.github.alexanderwilhelmsenberg.modular.addon.files.storage.FilesRepository
-import io.github.alexanderwilhelmsenberg.modular.addon.files.storage.SearchFilter
-import io.github.alexanderwilhelmsenberg.modular.addon.files.storage.StorageLocation
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract.Row
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.LauncherSearchEndpoint
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.ModuleInstanceContext
@@ -29,22 +28,18 @@ internal class FilesLauncherSearch(
 
     override fun query(scopeId: String, query: String, cancelled: () -> Boolean): List<Row> {
         if (scopeId != "downloads" || cancelled()) return emptyList()
-        val connections = repository.locations().filter { it.available }
-        val selected = connections.filter { it.title.equals("Download", true) || it.title.equals("Downloads", true) }
-        val phone = connections.filter { it.kind == StorageLocation.Kind.PHONE }
-        val folders = selected.map { it.rootId } + if (phone.isEmpty()) emptyList() else
-            repository.searchPage(phone.map { it.rootId }, SearchFilter("download", includeSubfolders = false),
-                offset = 0, limit = 16, cancel = Cancellation(cancelled)).entries.filter {
-                it.isDirectory && (it.name.equals("Download", true) || it.name.equals("Downloads", true))
-            }.map { it.id }
-        if (cancelled() || folders.isEmpty()) return emptyList()
-        val response = repository.searchPage(folders.distinct(), SearchFilter(query, includeSubfolders = false),
-            offset = 0, limit = 24, cancel = Cancellation(cancelled))
+        // The endpoint has authenticated Core. Files uses its own storage grants for I/O.
+        val identity = Binder.clearCallingIdentity()
+        val entries = try {
+            repository.searchDownloads(query, Cancellation(cancelled))
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
         if (cancelled()) return emptyList()
-        return response.entries.asSequence().filter { it.readable && !it.name.startsWith('.') }.mapNotNull { entry ->
+        return entries.mapNotNull { entry ->
             val title = entry.name.filterNot(Char::isISOControl).take(140).trim()
             if (title.isEmpty()) null else Row(matches.put(entry.id), title)
-        }.toList()
+        }
     }
 
     override fun open(actionId: String): PendingIntent? {

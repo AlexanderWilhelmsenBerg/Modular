@@ -1,5 +1,6 @@
 package io.github.alexanderwilhelmsenberg.modular.capabilities
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.os.Build
 import android.os.Process
@@ -58,7 +59,12 @@ internal class LauncherSearchClient(
             intent.creatorUserHandle != Process.myUserHandle() ||
             Build.VERSION.SDK_INT >= 31 && (!intent.isImmutable || !intent.isActivity)) return false
         return try {
-            intent.send()
+            val options = if (Build.VERSION.SDK_INT >= 34) {
+                ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                ).toBundle()
+            } else null
+            intent.send(null, 0, null, null, null, null, options)
             true
         } catch (_: PendingIntent.CanceledException) {
             false
@@ -103,7 +109,12 @@ internal class LauncherSearchClient(
             throw cancelled
         } catch (failure: Exception) {
             val origin = failure.stackTrace.firstOrNull { it.className.startsWith("io.github.alexanderwilhelmsenberg.") }
-            Log.d("LauncherSearch", "Add-on $stage failed (${failure.javaClass.simpleName}) at ${origin?.fileName}:${origin?.lineNumber}")
+            val detail = when (failure.message) {
+                "Provider search expired" -> " (provider deadline)"
+                "Provider search is busy" -> " (provider busy)"
+                else -> ""
+            }
+            Log.d("LauncherSearch", "Add-on $stage failed (${failure.javaClass.simpleName})$detail at ${origin?.fileName}:${origin?.lineNumber}")
             null
         }
     }

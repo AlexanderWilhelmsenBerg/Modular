@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.system.Os
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -183,6 +184,33 @@ class AndroidFilesRepository(private val context: Context,
         }
         return SearchPage(found, locations.toList(), errors.isEmpty() && !cancel.isCanceled(), errors,
             (offset + found.size).takeIf { it < matched }, matched)
+    }
+
+    override fun searchDownloads(query: String, cancel: Cancellation): List<FileEntry> {
+        val matches = ArrayList<FileEntry>()
+        val limit = LauncherSearchContract.MAX_RESULTS
+        val names = listOf(Environment.DIRECTORY_DOWNLOADS, "Downloads").distinct()
+        for (root in roots()) {
+            val id = rootId(root)
+            val candidates = when {
+                root.kind == StorageLocation.Kind.SELECTED_FOLDER && names.any { root.label.equals(it, true) } ->
+                    listOf(id)
+                root.kind == StorageLocation.Kind.PHONE -> names.map { directChildId(id, it) }
+                else -> emptyList()
+            }
+            for (candidate in candidates) {
+                if (cancel.isCanceled() || matches.size >= limit) return matches
+                val folder = runCatching { resolve(candidate) }.getOrNull() ?: continue
+                if (!folder.directory) continue
+                val matching = runCatching {
+                    children(folder, limit - matches.size, cancel) { name ->
+                        !name.startsWith('.') && name.contains(query, ignoreCase = true)
+                    }
+                }.getOrNull() ?: continue
+                matches.addAll(matching.map { it.entry() }.filter { it.readable })
+            }
+        }
+        return matches
     }
 
     override fun directoryTotal(folderId: String, cancel: Cancellation): DirectoryTotal {
@@ -887,26 +915,36 @@ class AndroidFilesRepository(private val context: Context,
         return ids
     }
 
-    private fun children(parent: Node): List<Node> {
+    private fun children(
+        parent: Node,
+        limit: Int = Int.MAX_VALUE,
+        cancel: Cancellation = Cancellation { false },
+        includeName: (String) -> Boolean = { true },
+    ): List<Node> {
         directoryReadObserver(parent.name)
         require(parent.directory)
         val file = parent.file
-        if (file != null) return (file.listFiles() ?: error("Cannot list folder")).map { child ->
-            val checked = StorageSafety.confinedChild(requireNotNull(parent.root.file), file, child.name)
-            require(checked.exists()) { "Item missing" }
-            val directory = checked.isDirectory
-            Node(parent.root, directChildId(parent.id, child.name), parent.id, child.name,
-                if (parent.relative.isEmpty()) child.name else "${parent.relative}/${child.name}",
-                directory, if (directory) DocumentsContract.Document.MIME_TYPE_DIR else mime(child.name),
-                if (checked.isFile) checked.length() else null, checked.lastModified().takeIf { it > 0 },
-                null, parent.root.writable && checked.canWrite(), checked, null)
+        if (file != null) {
+            return (file.listFiles() ?: error("Cannot list folder")).asSequence()
+                .takeWhile { !cancel.isCanceled() }.filter { includeName(it.name) }.take(limit).map { child ->
+                    val checked = StorageSafety.confinedChild(requireNotNull(parent.root.file), file, child.name)
+                    require(checked.exists()) { "Item missing" }
+                    val directory = checked.isDirectory
+                    Node(parent.root, directChildId(parent.id, child.name), parent.id, child.name,
+                        if (parent.relative.isEmpty()) child.name else "${parent.relative}/${child.name}",
+                        directory, if (directory) DocumentsContract.Document.MIME_TYPE_DIR else mime(child.name),
+                        if (checked.isFile) checked.length() else null, checked.lastModified().takeIf { it > 0 },
+                        null, parent.root.writable && checked.canWrite(), checked, null)
+                }.toList()
         }
         val tree = requireNotNull(parent.root.tree)
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(requireNotNull(parent.uri)))
         val out = ArrayList<Node>()
         resolver.query(uri, columns, null, null, null)?.use { cursor ->
             val docCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            while (cursor.moveToNext()) {
+            val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (out.size < limit && !cancel.isCanceled() && cursor.moveToNext()) {
+                if (!includeName(if (nameCol < 0) "" else cursor.getString(nameCol).orEmpty())) continue
                 val doc = cursor.getString(docCol)
                 val data = nodeFromCursor(cursor)
                 out.add(data.copy(root = parent.root, id = safChildId(parent.id, doc), parentId = parent.id,

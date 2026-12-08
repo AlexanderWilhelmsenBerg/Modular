@@ -1,5 +1,11 @@
 name: Signed Files search smoke
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      signed_run:
+        description: Signed Core and Files run to exercise
+        type: string
+        required: true
 
 permissions:
   actions: read
@@ -14,9 +20,11 @@ jobs:
       - name: Download verified signed APKs
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
         run: |
-          gh run download 48175052164 --name modular-signed-apks --dir core
-          gh run download 48175052164 --name modular-files-signed-apks --dir files
+          [[ "$SIGNED_RUN" =~ ^[0-9]+$ ]]
+          gh run download "$SIGNED_RUN" --name modular-signed-apks --dir core
+          gh run download "$SIGNED_RUN" --name modular-files-signed-apks --dir files
           cp -- "$(find core -type f -name 'app-debug.apk')" core.apk
           cp -- "$(find files -type f -name 'addon-files-debug.apk')" files.apk
       - name: Enable emulator acceleration

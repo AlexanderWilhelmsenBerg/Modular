@@ -57,6 +57,20 @@ class PortableBackupTest {
         assertEquals(emptyList<BackupWidget>(), backup.widgets)
     }
 
+    @Test fun legacyAddonPlacementKeepsItsLongComponentId() {
+        val namespace = "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant"
+        val component = BackupComponent("$namespace.debug", "$namespace.DashboardService")
+        val legacy = module.copy(component = component, id = component.flattened())
+        val source = layout.copy(modulePages = listOf(legacy),
+            pageOrder = layout.pageOrder.dropLast(1) + BackupPage.Module(legacy.id))
+        assertEquals(source, PortableBackupCodec.decode(PortableBackupCodec.encode(source)))
+        val unrelatedId = "x".repeat(129)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableBackupCodec.encode(source.copy(modulePages = listOf(legacy.copy(id = unrelatedId)),
+                pageOrder = source.pageOrder.dropLast(1) + BackupPage.Module(unrelatedId)))
+        }
+    }
+
     @Test fun invalidOrUnrecognizedDocumentsAreRejected() {
         val previouslyValid = PortableBackupCodec.encode(layout).decodeToString()
         val invalid = listOf(

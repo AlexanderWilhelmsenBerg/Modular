@@ -24,6 +24,8 @@ class BackupSettingsNavigationTest {
         compose.onNodeWithTag("settings-open-backup").performClick()
         compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("backup-create"))
         compose.onNodeWithTag("backup-create").assertIsDisplayed()
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("backup-choose-location"))
+        compose.onNodeWithTag("backup-choose-location").assertIsDisplayed()
         compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("backup-open"))
         compose.onNodeWithTag("backup-open").assertIsDisplayed()
         compose.onNodeWithTag("settings-back").performClick()

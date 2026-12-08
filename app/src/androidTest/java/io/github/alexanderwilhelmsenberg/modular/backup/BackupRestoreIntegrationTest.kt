@@ -2,6 +2,7 @@ package io.github.alexanderwilhelmsenberg.modular.backup
 
 import android.content.ContentValues
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
@@ -13,6 +14,7 @@ import io.github.alexanderwilhelmsenberg.modular.apps.AppCatalog
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCustomizationStore
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderVisibilityMode
+import io.github.alexanderwilhelmsenberg.modular.organization.ModuleHomePage
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
@@ -58,6 +60,17 @@ class BackupRestoreIntegrationTest {
             WorkspaceWidgetController(context, organization, CoroutineScope(scope.coroutineContext + Dispatchers.Main))
         }
         val resolver = context.contentResolver
+        val downloads = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        fun publishedBackups(): Set<Long> = checkNotNull(resolver.query(downloads,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
+            arrayOf("Modular-backup-%"), null)).use { rows ->
+            buildSet { while (rows.moveToNext()) add(rows.getLong(0)) }
+        }
+        val earlierBackups = publishedBackups()
+        val legacyPackage = "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant"
+        val legacyComponent = "${legacyPackage}.debug/$legacyPackage.DashboardService"
+        val legacyPage = ModuleHomePage(legacyComponent, "modular.home-assistant", "Home Assistant")
         val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "modular-backup-test-$id.json")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
@@ -71,6 +84,7 @@ class BackupRestoreIntegrationTest {
                 OrganizationEdit.CreateFolder(FolderDefinition("media", "Media",
                     visibilityMode = FolderVisibilityMode.SMART, conditionIds = listOf("private-rule-reference"))),
                 OrganizationEdit.SetWidgets(listOf(widget)),
+                OrganizationEdit.AddModulePage(legacyPage),
             ), organization.currentSnapshot().revision)).getOrThrow()
             backup.export(document)
             backup.idle()
@@ -78,12 +92,20 @@ class BackupRestoreIntegrationTest {
             val exported = checkNotNull(resolver.openInputStream(document)).use(PortableBackupCodec::read)
             assertTrue(exported.folders.single().needsRules)
             assertEquals(288, exported.widgets.single().heightDp)
+            assertEquals(legacyComponent, exported.modulePages.single().id)
+
+            backup.exportToDownloads()
+            backup.idle()
+            assertTrue(backup.state.value.message.orEmpty().endsWith("to Downloads."))
+            val downloaded = ContentUris.withAppendedId(downloads, (publishedBackups() - earlierBackups).single())
+            val direct = checkNotNull(resolver.openInputStream(downloaded)).use(PortableBackupCodec::read)
+            assertEquals(exported.copy(createdAtEpochMillis = direct.createdAtEpochMillis), direct)
 
             val oldLayout = organization.currentSnapshot()
             organization.update(OrganizationBatch(listOf(OrganizationEdit.DeleteFolder("media"),
                 OrganizationEdit.SetWidgets(emptyList())), oldLayout.revision)).getOrThrow()
             appearance.replaceBackupAppearance(BackupAppearance(BackupTheme.DARK))
-            backup.open(document)
+            backup.open(downloaded)
             backup.idle()
             assertNotNull(backup.state.value.preview)
             assertTrue(organization.currentSnapshot().folders.isEmpty())
@@ -92,6 +114,7 @@ class BackupRestoreIntegrationTest {
             val restored = organization.currentSnapshot()
             assertEquals("Launcher setup restored.", backup.state.value.message)
             assertEquals("Media", restored.folders.single().name)
+            assertEquals(legacyPage, restored.modulePages.single())
             assertTrue(restored.folders.single().rulesNeedReconnect)
             assertTrue(restored.folders.single().conditionIds.isEmpty())
             val placeholder = restored.widgets.single()
@@ -131,6 +154,9 @@ class BackupRestoreIntegrationTest {
             val command = instrumentation.uiAutomation.executeShellCommand("appwidget revokebind --package ${context.packageName}")
             ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
             resolver.delete(document, null, null)
+            for (downloadId in publishedBackups() - earlierBackups) {
+                resolver.delete(ContentUris.withAppendedId(downloads, downloadId), null, null)
+            }
             scope.cancel()
             files.deleteRecursively()
         }

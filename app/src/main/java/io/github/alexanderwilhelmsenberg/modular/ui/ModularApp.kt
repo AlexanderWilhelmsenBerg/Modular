@@ -71,7 +71,7 @@ import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED, BACKUP }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION }
 
 @Composable
 internal fun ModularApp(
@@ -111,6 +111,8 @@ internal fun ModularApp(
     homeGridSettingsContent: @Composable () -> Unit = {},
     backupContent: @Composable (() -> Unit) -> Unit = {},
     onBackupBack: () -> Boolean = { false },
+    searchContent: @Composable () -> Unit = {},
+    quickActionContent: @Composable () -> Unit = {},
     corePackageName: String = "io.github.alexanderwilhelmsenberg.modular",
     initialPage: SettingsPage = SettingsPage.ROOT,
     pageRequest: Int = 0,
@@ -123,7 +125,7 @@ internal fun ModularApp(
     val goBack = {
         currentPage = when (currentPage) {
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
-            SettingsPage.HOME_GRID -> SettingsPage.HOME
+            SettingsPage.HOME_GRID, SettingsPage.QUICK_ACTION -> SettingsPage.HOME
             SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
             SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
@@ -205,6 +207,10 @@ internal fun ModularApp(
                             onClick = { currentPage = SettingsPage.UPDATES },
                             trailing = { if (count > 0) Badge { Text(count.toString()) } })
                     }
+                    item(key = "open-search") {
+                        SettingsRow("Search", "Choose where Modular searches", SettingsIcon.APPS,
+                            onClick = { currentPage = SettingsPage.SEARCH })
+                    }
                     item(key = "open-advanced") {
                         SettingsRow("Advanced", "Launcher and diagnostics", SettingsIcon.ADVANCED,
                             Modifier.testTag("settings-open-advanced"), onClick = { currentPage = SettingsPage.ADVANCED })
@@ -223,6 +229,10 @@ internal fun ModularApp(
                     }
                 }
                 SettingsPage.HOME -> {
+                    item(key = "open-quick-action") {
+                        SettingsRow("Quick action", "Choose what the Home button opens", SettingsIcon.HOME,
+                            onClick = { currentPage = SettingsPage.QUICK_ACTION })
+                    }
                     item(key = "home-settings") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                             homeSettingsContent { currentPage = SettingsPage.HOME_GRID }
@@ -278,6 +288,12 @@ internal fun ModularApp(
                 }
                 SettingsPage.UPDATES -> {
                     item(key = "updates") { UpdateSettings(updateState, onCheckUpdates, onInstallUpdate) }
+                }
+                SettingsPage.QUICK_ACTION -> {
+                    item(key = "quick-action-settings") { quickActionContent() }
+                }
+                SettingsPage.SEARCH -> {
+                    item(key = "search-settings") { searchContent() }
                 }
                 SettingsPage.BACKUP -> {
                     item(key = "backup-settings") { backupContent { currentPage = SettingsPage.PRODUCTIVITY } }
@@ -357,6 +373,8 @@ private val SettingsPage.title: String
         SettingsPage.UPDATES -> "Updates"
         SettingsPage.ADVANCED -> "Advanced"
         SettingsPage.BACKUP -> "Backup & restore"
+        SettingsPage.SEARCH -> "Search"
+        SettingsPage.QUICK_ACTION -> "Quick action"
     }
 
 @Composable

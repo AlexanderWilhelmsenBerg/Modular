@@ -15,6 +15,11 @@ import io.github.alexanderwilhelmsenberg.modular.organization.HomePinRef
 import io.github.alexanderwilhelmsenberg.modular.organization.MembershipKey
 import io.github.alexanderwilhelmsenberg.modular.organization.MembershipOverride
 import io.github.alexanderwilhelmsenberg.modular.organization.ModuleHomePage
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupItem
+import io.github.alexanderwilhelmsenberg.modular.organization.LauncherPopup
+import io.github.alexanderwilhelmsenberg.modular.organization.LauncherShortcut
+import io.github.alexanderwilhelmsenberg.modular.organization.QuickAction
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
 import io.github.alexanderwilhelmsenberg.modular.organization.UnknownFallback
 import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningPreferences
@@ -68,6 +73,21 @@ internal fun captureBackupLayout(
         BackupWidget(page, splitComponent(it.provider), widgetProfile(it)?.takeIf { serial -> serial >= 0 }?.let(::profile),
             it.heightDp, it.span, it.paddingDp, it.columnSpan, it.rowSpan, it.gridColumn, it.gridRow)
     }
+    fun owner(value: PopupOwner): BackupPopupOwner = when (value) {
+        is PopupOwner.App -> BackupPopupOwner.App(app(value.key))
+        is PopupOwner.Folder -> BackupPopupOwner.Folder(value.id)
+    }
+    fun item(value: PopupItem): BackupPopupItem = when (value) {
+        is PopupItem.App -> BackupPopupItem.App(app(value.key))
+        is PopupItem.Shortcut -> BackupPopupItem.Shortcut(app(value.value.app), value.value.id, value.value.lastLabel)
+    }
+    val popups = snapshot.popups.map { BackupPopup(owner(it.owner), it.items.map(::item)) }
+    val quickAction = when (val action = snapshot.quickAction) {
+        null -> null
+        is QuickAction.Item -> BackupQuickAction.Item(item(action.item))
+        is QuickAction.Popup -> BackupQuickAction.Popup(owner(action.owner))
+        is QuickAction.Module -> BackupQuickAction.Module(action.placementId)
+    }
     return PortableBackup(createdAtEpochMillis = createdAt, profiles = profiles.values.toList(),
         pageOrder = snapshot.pageOrder.map {
             when (it) {
@@ -86,7 +106,7 @@ internal fun captureBackupLayout(
             BackupModulePage(it.placementId, it.name, it.enabled, splitComponent(it.component), it.providerId,
                 it.signerKey.substringAfter('|', "").split(',').filter(String::isNotEmpty))
         },
-        widgets = widgets, appearance = appearance)
+        widgets = widgets, appearance = appearance, popups = popups, quickAction = quickAction)
 }
 
 internal data class RestoredBackupLayout(val organization: OrganizationSnapshot, val customizations: AppCustomizations)
@@ -97,6 +117,16 @@ internal fun restoreBackupLayout(
 ): RestoredBackupLayout {
     fun app(value: BackupApp): AppKey? = profileMap[value.profileId]?.let {
         AppKey(value.component.packageName, value.component.className, it)
+    }
+    fun owner(value: BackupPopupOwner): PopupOwner? = when (value) {
+        is BackupPopupOwner.App -> app(value.app)?.let(PopupOwner::App)
+        is BackupPopupOwner.Folder -> PopupOwner.Folder(value.id)
+    }
+    fun item(value: BackupPopupItem): PopupItem? = when (value) {
+        is BackupPopupItem.App -> app(value.app)?.let(PopupItem::App)
+        is BackupPopupItem.Shortcut -> app(value.app)?.let {
+            PopupItem.Shortcut(LauncherShortcut(it, value.id, value.label))
+        }
     }
     val pins = backup.mostUsed.pins.mapNotNull {
         when (it) {
@@ -158,6 +188,17 @@ internal fun restoreBackupLayout(
             },
             listeningPreferences = ListeningPreferences(home.listeningEnabled, HeadsetKind.valueOf(home.listeningHeadset.name),
                 home.listeningApps.mapNotNull(::app)),
+            popups = backup.popups.mapNotNull {
+                val mappedOwner = owner(it.owner) ?: return@mapNotNull null
+                val items = it.items.mapNotNull(::item)
+                if (items.isEmpty()) null else LauncherPopup(mappedOwner, items)
+            },
+            quickAction = when (val action = backup.quickAction) {
+                null -> null
+                is BackupQuickAction.Item -> item(action.item)?.let(QuickAction::Item)
+                is BackupQuickAction.Popup -> owner(action.owner)?.let(QuickAction::Popup)
+                is BackupQuickAction.Module -> QuickAction.Module(action.id)
+            },
         ),
         customizations = AppCustomizations(
             labels = presentation.mapNotNull { (id, item) -> item.alias?.let { id to it } }.toMap(),

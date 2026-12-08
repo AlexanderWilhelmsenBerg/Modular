@@ -1,6 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular
 
 import android.os.Bundle
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.pm.ServiceInfo
 import android.content.Intent
@@ -53,6 +54,12 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.ModularTheme
 import io.github.alexanderwilhelmsenberg.modular.capabilities.AppSortClient
 import io.github.alexanderwilhelmsenberg.modular.home.HomeSortController
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppRepository
+import io.github.alexanderwilhelmsenberg.modular.apps.AndroidLauncherShortcuts
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
+import io.github.alexanderwilhelmsenberg.modular.ui.QuickActionSettings
+import io.github.alexanderwilhelmsenberg.modular.ui.SearchSourceSettings
 import io.github.alexanderwilhelmsenberg.modular.apps.AppRepository
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppActions
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
@@ -135,6 +142,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var featuredAppsClient: FeaturedAppsClient
     private lateinit var homeFeaturedController: HomeFeaturedController
     private var homeSearchQuery by mutableStateOf("")
+    private var searchSettingsPage by mutableStateOf<SettingsPage?>(null)
+    private val searchPreferences by lazy { getSharedPreferences("launcher_search", MODE_PRIVATE) }
     private var homeIntentGeneration by mutableStateOf(0)
 
     private var settingsVisible by mutableStateOf(false)
@@ -213,11 +222,13 @@ class MainActivity : ComponentActivity() {
         homeRoleController = HomeRoleController(this)
         appRepository = AndroidAppRepository(this)
         appActions = AndroidAppActions(this)
+        val localSearchHistory = LocalMostUsedHistoryStore(this)
+        val shortcuts = AndroidLauncherShortcuts(applicationContext)
         builtInMostUsed = BuiltInMostUsedController(
             appRepository, mostUsedStore, AndroidMostUsedUsageSource(this),
             CoroutineScope(lifecycleScope.coroutineContext + Dispatchers.Default),
             displayCustomizations = appCustomizationStore.customizations,
-            localHistory = LocalMostUsedHistoryStore(this),
+            localHistory = localSearchHistory,
             organization = organization.store.snapshots,
         )
         grantStore =
@@ -459,6 +470,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val homeStateHolder = rememberSaveableStateHolder()
+                    var searchWebEnabled by remember {
+                        mutableStateOf(searchPreferences.getBoolean("web", false))
+                    }
+                    var trailingPopupAccess by remember {
+                        mutableStateOf(searchPreferences.getBoolean("trailing_popup", false))
+                    }
+                    var lastShortcutSync by remember { mutableStateOf(OrganizationSnapshot()) }
+                    LaunchedEffect(organizationSnapshot.popups, organizationSnapshot.quickAction, homeRoleHeld, identityRevision) {
+                        if (homeRoleHeld) {
+                            shortcuts.sync(lastShortcutSync, organizationSnapshot)
+                            lastShortcutSync = organizationSnapshot
+                        }
+                    }
+                    val searchScores = if (!settingsVisible && homeSearchQuery.isNotBlank()) {
+                        val history by localSearchHistory.history.collectAsState(initial = null)
+                        remember(history) { history?.scores(7).orEmpty() }
+                    } else emptyMap()
                     BackHandler { settingsVisible = false }
 
                     if (!settingsVisible) {
@@ -585,6 +613,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 } },
+                                searchScores = searchScores,
+                                shortcuts = shortcuts,
+                                shortcutHost = homeRoleHeld,
+                                trailingPopupAccess = trailingPopupAccess,
+                                onOpenSettingsPage = { page -> searchSettingsPage = page; settingsVisible = true },
+                                onWebSearch = if (searchWebEnabled) ::searchWeb else null,
                                 searchQuery = homeSearchQuery,
                                 onSearchQueryChange = { homeSearchQuery = it },
                                 listState = homeListState,
@@ -613,7 +647,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } },
                                 onMakeDefault = ::requestHomeRole,
-                                onOpenSettings = { settingsVisible = true },
+                                onOpenSettings = { searchSettingsPage = null; settingsVisible = true },
                             )
                         }
                         }
@@ -633,13 +667,37 @@ class MainActivity : ComponentActivity() {
                                 workspaceConfigureRequest > 0 -> if (workspaceAdvancedRequested) SettingsPage.HOME_GRID else SettingsPage.HOME
                                 mostUsedConfigureRequest > 0 -> SettingsPage.PRODUCTIVITY
                                 selectedModuleComponent != null -> SettingsPage.ADDONS
-                                else -> SettingsPage.ROOT
+                                else -> searchSettingsPage ?: SettingsPage.ROOT
                             }
                         }
                         val updateState by updates.state.collectAsState()
                         LaunchedEffect(Unit) { updates.refresh() }
                         ModularApp(
                             initialPage = if (backupState.needsRecovery) SettingsPage.BACKUP else settingsEntryPage,
+                            searchContent = {
+                                SearchSourceSettings(searchWebEnabled, { enabled ->
+                                    searchPreferences.edit().putBoolean("web", enabled).apply()
+                                    searchWebEnabled = enabled
+                                }, trailingPopupAccess) { enabled ->
+                                    searchPreferences.edit().putBoolean("trailing_popup", enabled).apply()
+                                    trailingPopupAccess = enabled
+                                }
+                            },
+                            quickActionContent = {
+                                val activeProfiles = appCatalog.profiles.filterNot { it.quietModeEnabled }
+                                    .mapTo(HashSet()) { it.serialNumber }
+                                QuickActionSettings(organizationSnapshot.quickAction,
+                                    visibleCatalog.apps.filter { it.enabled && it.key.profileSerial in activeProfiles },
+                                    organizationSnapshot.folders, organizationSnapshot.popups,
+                                    organizationSnapshot.modulePages, shortcuts,
+                                ) { action ->
+                                    lifecycleScope.launch {
+                                        organization.runtime.update(OrganizationBatch(listOf(OrganizationEdit.SetQuickAction(action))))
+                                            .onFailure { Toast.makeText(this@MainActivity,
+                                                "Could not save Quick action.", Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            },
                             backupContent = { openFolders ->
                                 BackupSettings(backups, organizationSnapshot.widgets, organizationSnapshot.folders,
                                     widgetController::reconnectWidget, openFolders)
@@ -765,7 +823,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 customizationError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                             },
-                            onBack = { settingsVisible = false },
+                            onBack = { searchSettingsPage = null; settingsVisible = false },
                             corePackageName = packageName,
                             managementEvents = managementEvents,
                             onSetModuleEnabled = { module, enabled -> moduleRegistry.setEnabled(module.component, enabled) },
@@ -947,6 +1005,16 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun searchWeb(query: String) {
+        val uri = Uri.Builder().scheme("https").authority("www.google.com").path("/search")
+            .appendQueryParameter("q", query).build()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -347,6 +347,12 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
         }
         is OrganizationEdit.SetWorkspacePreferences -> state.copy(workspacePreferences = edit.preferences)
         is OrganizationEdit.SetWidgets -> state.copy(widgets = edit.widgets)
+        is OrganizationEdit.SetPopup -> {
+            val popup = edit.popup
+            state.copy(popups = state.popups.filterNot { it.owner == popup.owner } +
+                listOfNotNull(popup.takeIf { it.items.isNotEmpty() }))
+        }
+        is OrganizationEdit.SetQuickAction -> state.copy(quickAction = edit.action)
         is OrganizationEdit.SetListeningPreferences -> state.copy(listeningPreferences = edit.preferences)
     }
 
@@ -488,6 +494,22 @@ private fun validate(snapshot: OrganizationSnapshot) {
             collator.compare(snapshot.folders[index].name, snapshot.folders[it].name) == 0
         }
     }) { "Duplicate folder name" }
+    require(snapshot.popups.size <= LauncherPopup.MAX_SAVED &&
+        snapshot.popups.distinctBy { it.owner }.size == snapshot.popups.size &&
+        snapshot.popups.all { it.owner.valid() && it.items.size in 1..LauncherPopup.MAX_ITEMS &&
+            it.items.all(PopupItem::valid) &&
+            it.items.distinctBy { item ->
+                when (item) {
+                    is PopupItem.App -> item.key
+                    is PopupItem.Shortcut -> item.value.app to item.value.id
+                }
+            }.size == it.items.size }) { "Invalid pop-up actions" }
+    require(when (val action = snapshot.quickAction) {
+        null -> true
+        is QuickAction.Item -> action.item.valid()
+        is QuickAction.Popup -> action.owner.valid()
+        is QuickAction.Module -> action.placementId.length in 1..512 && action.placementId.none { it.isISOControl() }
+    }) { "Invalid Quick action" }
     require(snapshot.overrides.size <= OrganizationLimits.MAX_OVERRIDES &&
         snapshot.overrides.all { (pair, override) ->
             pair.categoryId in categoryIds && validAppKey(pair.appKey) && override != MembershipOverride.AUTO
@@ -506,6 +528,18 @@ private fun validate(snapshot: OrganizationSnapshot) {
         }) { "Invalid pin references" }
     require(snapshot.folders.filter { it.placement == FolderPlacement.MOST_USED }
         .all { HomePinRef.Folder(it.id) in snapshot.pins }) { "Missing folder pin" }
+}
+
+private fun PopupOwner.valid(): Boolean = when (this) {
+    is PopupOwner.App -> validAppKey(key)
+    is PopupOwner.Folder -> validId(id)
+}
+
+private fun PopupItem.valid(): Boolean = when (this) {
+    is PopupItem.App -> validAppKey(key)
+    is PopupItem.Shortcut -> validAppKey(value.app) && value.id.length in 1..256 &&
+        value.id.none { it.isISOControl() } && value.lastLabel.length in 1..160 &&
+        value.lastLabel.none { it.isISOControl() }
 }
 
 private fun validId(value: String): Boolean = value.isNotBlank() &&
@@ -618,6 +652,8 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val workspacePreferences: SavedWorkspacePreferences = SavedWorkspacePreferences(),
     val widgets: List<SavedWidget> = emptyList(),
     val listeningPreferences: SavedListeningPreferences = SavedListeningPreferences(),
+    val popups: List<LauncherPopup> = emptyList(),
+    val quickAction: QuickAction? = null,
 ) {
     fun public(): OrganizationSnapshot {
         val pairs = memberships.map { it.pair() }
@@ -641,7 +677,7 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
             modulePages = modulePages.map { it.public() },
             workspacePreferences = workspacePreferences.public(),
             widgets = widgets.map { it.public() },
-            listeningPreferences = listeningPreferences.public())
+            listeningPreferences = listeningPreferences.public(), popups = popups, quickAction = quickAction)
     }
     companion object {
         fun from(snapshot: OrganizationSnapshot): SavedOrganization {
@@ -663,7 +699,8 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
                 modulePages = snapshot.modulePages.map(SavedModuleHomePage::from),
                 workspacePreferences = SavedWorkspacePreferences.from(snapshot.workspacePreferences),
                 widgets = snapshot.widgets.map(SavedWidget::from),
-                listeningPreferences = SavedListeningPreferences.from(snapshot.listeningPreferences))
+                listeningPreferences = SavedListeningPreferences.from(snapshot.listeningPreferences),
+                popups = snapshot.popups, quickAction = snapshot.quickAction)
         }
     }
 }

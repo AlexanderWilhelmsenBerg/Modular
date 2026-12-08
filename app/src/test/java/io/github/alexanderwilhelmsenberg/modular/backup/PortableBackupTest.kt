@@ -76,8 +76,8 @@ class PortableBackupTest {
         val invalid = listOf(
             byteArrayOf(0x80.toByte()),
             "{".encodeToByteArray(),
-            previouslyValid.replace("\"version\":1", "\"version\":2").encodeToByteArray(),
-            previouslyValid.replace("\"version\":1,", "").encodeToByteArray(),
+            previouslyValid.replace("\"version\":$BACKUP_VERSION", "\"version\":99").encodeToByteArray(),
+            previouslyValid.replace("\"version\":$BACKUP_VERSION,", "").encodeToByteArray(),
             previouslyValid.replaceFirst("{", "{\"password\":\"fixture\",").encodeToByteArray(),
             ("[".repeat(33) + "]".repeat(33)).encodeToByteArray(),
         )

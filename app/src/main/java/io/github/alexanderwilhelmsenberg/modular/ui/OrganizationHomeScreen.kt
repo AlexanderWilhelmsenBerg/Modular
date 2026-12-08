@@ -1,10 +1,16 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.util.Log
+import android.widget.Toast
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -27,10 +33,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.alexanderwilhelmsenberg.modular.R
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -45,7 +57,7 @@ import kotlin.math.roundToInt
 
 /** Organization supplies projections and transient UI; Home retains its list/search/rail implementation. */
 @Composable
-fun OrganizationHomeScreen(
+internal fun OrganizationHomeScreen(
     catalog: AppCatalog,
     runtime: OrganizationRuntime,
     snapshot: OrganizationSnapshot,
@@ -63,6 +75,12 @@ fun OrganizationHomeScreen(
     orderedApps: List<LaunchableApp>? = null,
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
+    searchScores: Map<AppKey, Double> = emptyMap(),
+    onOpenSettingsPage: (SettingsPage) -> Unit = { onOpenSettings() },
+    onWebSearch: ((String) -> Unit)? = null,
+    shortcuts: AndroidLauncherShortcuts? = null,
+    shortcutHost: Boolean = false,
+    trailingPopupAccess: Boolean = false,
     showAppIcons: Boolean = true,
     wallpaperMode: Boolean = false,
     wallpaperDimmingPercent: Int = 35,
@@ -140,16 +158,14 @@ fun OrganizationHomeScreen(
     var pageRequestSerial by remember { mutableIntStateOf(0) }
     var requestedDrawerPage by remember { mutableStateOf<HomePageId?>(null) }
     var drawerRequestSerial by remember { mutableIntStateOf(0) }
-    var previousWorkspaceQuery by remember { mutableStateOf(searchQuery) }
-    var searchOriginOpen by rememberSaveable { mutableStateOf(false) }
-    var searchOriginDrawerPage by rememberSaveable { mutableStateOf("home") }
+    val searchVisible = workspaceMode && searchQuery.isNotBlank() && sorterController == null
     var activeWorkspaceList by remember { mutableStateOf<LazyListState?>(null) }
     var activeDrawerList by remember { mutableStateOf<LazyListState?>(null) }
     var moduleInteractionActive by remember { mutableStateOf(false) }
     val homeWorkspaceList = rememberLazyListState()
     var retainedListeningApps by remember { mutableStateOf(listeningApps) }
     val workspacePage = pageName == "home" || pageName.startsWith("widget:") || pageName.startsWith("module:")
-    val widgetSurfaceVisible = workspaceMode && workspacePage && vertical.progress < 1f
+    val widgetSurfaceVisible = workspaceMode && workspacePage && vertical.progress < 1f && !searchVisible
     val currentWidgetVisibilityCallback by rememberUpdatedState(onWidgetSurfaceVisible)
     SideEffect { onWidgetSurfaceVisible(widgetSurfaceVisible) }
     DisposableEffect(Unit) {
@@ -166,23 +182,6 @@ fun OrganizationHomeScreen(
                 vertical.updateProgress(value)
             }
         }
-    }
-    LaunchedEffect(searchQuery, workspaceMode) {
-        if (workspaceMode) {
-            if (previousWorkspaceQuery.isBlank() && searchQuery.isNotBlank()) {
-                searchOriginOpen = vertical.progress >= 0.5f
-                searchOriginDrawerPage = drawerPageName
-                requestedDrawerPage = HomePageId.Home
-                drawerRequestSerial += 1
-                settle(true, immediate = true)
-            } else if (previousWorkspaceQuery.isNotBlank() && searchQuery.isBlank()) {
-                requestedDrawerPage = if (searchOriginDrawerPage.startsWith("category:"))
-                    HomePageId.Category(searchOriginDrawerPage.removePrefix("category:")) else HomePageId.Home
-                drawerRequestSerial += 1
-                settle(searchOriginOpen, immediate = true)
-            }
-        }
-        previousWorkspaceQuery = searchQuery
     }
     val connection = remember(vertical, workspaceMode, workspacePage, workspaceGesturesEnabled,
         viewportHeight, pointerActive, activeWorkspaceList, activeDrawerList) {
@@ -272,6 +271,50 @@ fun OrganizationHomeScreen(
     val projection = remember(catalog, snapshot, retainedVisibility) {
         OrganizationProjector.project(catalog, AppCustomizations(), snapshot, retainedVisibility)
     }
+    val context = LocalContext.current
+    val eligibleApps = remember(projection, catalog.profiles, hiddenKeys) {
+        val quiet = catalog.profiles.filter { it.quietModeEnabled }.mapTo(HashSet()) { it.serialNumber }
+        projection.globalSearchApps.filter { it.enabled && it.key !in hiddenKeys && it.key.profileSerial !in quiet }
+    }
+    val eligibleByKey = remember(eligibleApps) { eligibleApps.associateBy { it.key } }
+    val visibleFolderIds = remember(projection) {
+        (projection.appListFolders + projection.mostUsedFolders).mapTo(HashSet()) { it.definition.id }
+    }
+    var showAppPopup by remember { mutableStateOf<PopupOwner.App?>(null) }
+    var editPopup by remember { mutableStateOf<PopupOwner?>(null) }
+    var shortcutApp by remember { mutableStateOf<LaunchableApp?>(null) }
+    fun openPopup(owner: PopupOwner) {
+        when (owner) {
+            is PopupOwner.App -> if (owner.key in eligibleByKey) showAppPopup = owner
+            is PopupOwner.Folder -> if (owner.id in visibleFolderIds) openFolderId = owner.id
+        }
+    }
+    fun selectPopupItem(item: PopupItem) {
+        when (item) {
+            is PopupItem.App -> eligibleByKey[item.key]?.let(onLaunch)
+            is PopupItem.Shortcut -> if (item.value.app in eligibleByKey && shortcuts != null) scope.launch {
+                if (!shortcuts.launch(item.value)) {
+                    Toast.makeText(context, "Shortcut is unavailable.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    fun openQuickAction() {
+        when (val action = snapshot.quickAction) {
+            null -> Unit
+            is QuickAction.Item -> selectPopupItem(action.item)
+            is QuickAction.Popup -> openPopup(action.owner)
+            is QuickAction.Module -> if (HomePageId.Module(action.placementId) in snapshot.workspaceSurfacePages()) {
+                requestedPage = HomePageId.Module(action.placementId)
+                pageRequestSerial++
+            }
+        }
+    }
+    val popupAccess = shortcuts?.let {
+        PopupAccess(it, shortcutHost, trailingPopupAccess,
+            { key -> snapshot.popups.any { popup -> popup.owner == PopupOwner.App(key) } },
+            ::openPopup, { owner -> editPopup = owner }, { app -> shortcutApp = app })
+    }
     val sorter = sorterController?.state?.collectAsState()?.value
     LaunchedEffect(catalog, hiddenKeys, sorterController) {
         val unavailable = catalog.apps.filter { app -> !app.enabled || catalog.profiles.any {
@@ -282,11 +325,11 @@ fun OrganizationHomeScreen(
     LaunchedEffect(sorter?.active) { if (sorter != null && !sorter.active) onExitSorter() }
     LaunchedEffect(homeResetToken) {
         openFolderId = null; editingFolderId = null; organizeApp = null; folderAction = null
+        showAppPopup = null; editPopup = null; shortcutApp = null
         if (workspaceMode && homeResetToken != observedWorkspaceResetToken) {
             editingWidgetGrid = false
             railJump = null
             railJumpPage = HomePageId.Home
-            searchOriginOpen = false
             requestedPage = HomePageId.Home
             pageRequestSerial += 1
             requestedDrawerPage = HomePageId.Home
@@ -335,6 +378,7 @@ fun OrganizationHomeScreen(
             "verticalProgress=${vertical.progress} pagerScrolling=$pagerScrolling " +
             "drawerPagerScrolling=$drawerPagerScrolling pageScrolling=$pageScrolling pointerActive=$pointerActive")
     }
+    CompositionLocalProvider(LocalPopupAccess provides popupAccess) {
     Box(Modifier.fillMaxSize().focusRequester(neutralFocusRequester)
         .focusable(enabled = pageName == "home").clipToBounds()
         .background(if (wallpaperMode) Color.Transparent else MaterialTheme.colorScheme.background)
@@ -407,7 +451,7 @@ fun OrganizationHomeScreen(
                 if (workspaceMode && page is HomePageId.Module && sorter == null) {
                     if (pageName == "module:${page.placementId}") SideEffect { activeWorkspaceList = null }
                     Box(Modifier.fillMaxSize().padding(bottom = 72.dp)) {
-                        modulePageContent(page.placementId, pageName == "module:${page.placementId}" && vertical.progress == 0f,
+                        modulePageContent(page.placementId, pageName == "module:${page.placementId}" && vertical.progress == 0f && !searchVisible,
                             { interacting ->
                                 if (pageName == "module:${page.placementId}") {
                                     moduleInteractionActive = interacting && vertical.progress == 0f
@@ -493,7 +537,8 @@ fun OrganizationHomeScreen(
                     onLaunch = onLaunch, onRefresh = onRefresh, onMakeDefault = onMakeDefault,
                     onOpenSettings = { if (sorterController != null) onExitSorter(); onOpenSettings() },
                     showMakeDefault = showMakeDefault && category == null,
-                    searchQuery = searchQuery, onSearchQueryChange = onSearchQueryChange,
+                    searchQuery = if (workspaceMode && sorter == null) "" else searchQuery,
+                    onSearchQueryChange = onSearchQueryChange,
                     showAppIcons = showAppIcons, wallpaperMode = wallpaperMode,
                     wallpaperDimmingPercent = wallpaperDimmingPercent,
                     featuredApps = featured,
@@ -572,7 +617,7 @@ fun OrganizationHomeScreen(
                             onLaunch = onLaunch, onRefresh = onRefresh, onMakeDefault = onMakeDefault,
                             onOpenSettings = onOpenSettings,
                             showMakeDefault = showMakeDefault && category == null,
-                            searchQuery = searchQuery, onSearchQueryChange = onSearchQueryChange,
+                            searchQuery = "", onSearchQueryChange = onSearchQueryChange,
                             showAppIcons = showAppIcons, wallpaperMode = wallpaperMode,
                             wallpaperDimmingPercent = wallpaperDimmingPercent,
                             featuredApps = if (category == null)
@@ -645,7 +690,41 @@ fun OrganizationHomeScreen(
             val focusRequester = remember { FocusRequester() }
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
-            BackHandler(enabled = editingSearch) { keyboard?.hide(); focusManager.clearFocus() }
+            val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+            val searchIndex = remember(projection, eligibleApps) {
+                val folders = (projection.appListFolders + projection.mostUsedFolders).map { it.definition }
+                LauncherSearchIndex(eligibleApps, folders)
+            }
+            val results = remember(searchIndex, searchQuery, searchScores, onWebSearch != null) {
+                if (searchVisible) searchIndex.find(searchQuery, searchScores, onWebSearch != null) else emptyList()
+            }
+            var selectedResult by remember(searchQuery) { mutableIntStateOf(0) }
+            fun dismissSearch() {
+                keyboard?.hide()
+                focusManager.clearFocus()
+                onSearchQueryChange("")
+            }
+            fun selectResult(result: LauncherSearchResult) {
+                val query = searchQuery
+                if (result is LauncherSearchResult.Calculation) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Result", result.value))
+                    return
+                }
+                dismissSearch()
+                when (result) {
+                    is LauncherSearchResult.App -> onLaunch(result.app)
+                    is LauncherSearchResult.Folder -> openFolderId = result.folder.id
+                    is LauncherSearchResult.Destination -> onOpenSettingsPage(result.page)
+                    LauncherSearchResult.Web -> onWebSearch?.invoke(query.trim())
+                    is LauncherSearchResult.Calculation -> Unit
+                }
+            }
+            BackHandler(enabled = editingSearch) {
+                if (searchVisible) dismissSearch() else { keyboard?.hide(); focusManager.clearFocus() }
+            }
+            if (searchVisible) LauncherSearchResults(results, selectedResult, ::selectResult,
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp))
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
                 .background(if (wallpaperMode) Color.Black.copy(alpha = 0.65f) else MaterialTheme.colorScheme.background),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -662,18 +741,42 @@ fun OrganizationHomeScreen(
                             settle(true)
                         } else settle(false)
                     },
-                    enabled = !editingWidgetGrid,
+                    enabled = !editingWidgetGrid && !searchVisible,
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.width(72.dp).testTag(if (vertical.progress < 1f) "workspace-apps-action" else "workspace-home-action"),
                 ) { Text(if (vertical.progress < 1f) "Apps" else "Home", maxLines = 1) }
+                if (snapshot.quickAction != null && pageName == "home" && vertical.progress == 0f &&
+                    !searchVisible && !editingSearch && !editingWidgetGrid) {
+                    Box(Modifier.size(48.dp).combinedClickable(
+                        onClick = ::openQuickAction,
+                        onLongClick = { onOpenSettingsPage(SettingsPage.QUICK_ACTION) },
+                        onLongClickLabel = "Edit Quick action",
+                    ).semantics { contentDescription = "Quick action" }.testTag("home-quick-action"),
+                        contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_app_action_pin), null, Modifier.size(20.dp),
+                            tint = if (wallpaperMode) Color.White else MaterialTheme.colorScheme.onSurface)
+                    }
+                }
                 Box(Modifier.weight(1f)) {
                     HomeBottomControls(
                         query = searchQuery,
                         onQueryChange = onSearchQueryChange,
                         focusRequester = focusRequester,
                         onEditingChange = { editingSearch = it },
-                        onSearchAction = { keyboard?.hide(); focusManager.clearFocus() },
-                        onOpenSettings = onOpenSettings,
+                        onSearchAction = {
+                            results.getOrNull(selectedResult)?.let(::selectResult)
+                                ?: run { keyboard?.hide(); focusManager.clearFocus() }
+                        },
+                        onSearchKey = { key ->
+                            if (results.isEmpty()) false
+                            else when (key) {
+                                Key.DirectionDown -> { selectedResult = (selectedResult + 1).coerceAtMost(results.lastIndex); true }
+                                Key.DirectionUp -> { selectedResult = (selectedResult - 1).coerceAtLeast(0); true }
+                                Key.Enter, Key.NumPadEnter -> { results.getOrNull(selectedResult)?.let(::selectResult); true }
+                                else -> false
+                            }
+                        },
+                        onOpenSettings = { dismissSearch(); onOpenSettings() },
                         wallpaperMode = wallpaperMode,
                     )
                 }
@@ -691,7 +794,14 @@ fun OrganizationHomeScreen(
             onOpenActions = { openFolderId = null; folderAction = folder.id to it },
             onAddApps = { openFolderId = null; editingFolderId = folder.id },
             onEditFolder = { openFolderId = null; editingFolderId = folder.id },
-            anchorBounds = folderBounds[folder.id])
+            anchorBounds = folderBounds[folder.id],
+            onEditPopup = if (shortcuts == null) null else ({ openFolderId = null; editPopup = PopupOwner.Folder(folder.id) }),
+            extraActions = {
+                if (shortcuts != null) PopupItemRows(
+                    snapshot.popups.firstOrNull { it.owner == PopupOwner.Folder(folder.id) }?.items.orEmpty(),
+                    eligibleApps, shortcuts,
+                ) { item -> openFolderId = null; selectPopupItem(item) }
+            })
     } }
     editingFolderId?.let { id -> OrganizationFoldersDialog(snapshot, catalog.apps, runtime,
         mostUsedEnabled, initialFolderId = id, onDismiss = { editingFolderId = null }) }
@@ -709,6 +819,47 @@ fun OrganizationHomeScreen(
                     .onFailure { error = it.message ?: "Could not remove app from folder" }
             } }
         }) }
+    if (shortcuts != null) {
+        fun title(owner: PopupOwner): String = when (owner) {
+            is PopupOwner.App -> eligibleByKey[owner.key]?.label ?: owner.key.packageName
+            is PopupOwner.Folder -> snapshot.folders.firstOrNull { it.id == owner.id }?.name ?: "Folder"
+        }
+        showAppPopup?.let { owner ->
+            LauncherActionSheet(title(owner), { showAppPopup = null }) {
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    PopupItemRows(snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty(),
+                        eligibleApps, shortcuts) { item -> showAppPopup = null; selectPopupItem(item) }
+                }
+                TextButton(onClick = { showAppPopup = null; editPopup = owner },
+                    modifier = Modifier.padding(horizontal = 16.dp)) { Text("Edit pop-up") }
+            }
+        }
+        editPopup?.let { owner ->
+            val revision = remember(owner) { snapshot.revision }
+            PopupEditor(title(owner), snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty(),
+                eligibleApps, shortcuts, onSave = { items ->
+                    runtime.update(OrganizationBatch(listOf(OrganizationEdit.SetPopup(LauncherPopup(owner, items))),
+                        revision)).isSuccess
+                }, onDismiss = { editPopup = null })
+        }
+        shortcutApp?.let { app ->
+            LauncherActionSheet("${app.label} shortcuts", { shortcutApp = null }) {
+                PopupShortcutRows(app, shortcuts,
+                    onLaunch = { shortcutApp = null; selectPopupItem(PopupItem.Shortcut(it)) },
+                    onPin = { shortcut ->
+                        val owner = PopupOwner.App(app.key)
+                        val item = PopupItem.Shortcut(shortcut)
+                        val items = snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty()
+                        val next = items.filterNot { popupItemIdentity(it) == popupItemIdentity(item) } + item
+                        scope.launch {
+                            runtime.update(OrganizationBatch(listOf(OrganizationEdit.SetPopup(LauncherPopup(owner, next))),
+                                snapshot.revision)).onSuccess { shortcutApp = null; showAppPopup = owner }
+                                .onFailure { error = it.message ?: "Could not pin shortcut" }
+                        }
+                    })
+            }
+        }
+    }
     if (setupSorter) OrganizationSorterSetup(snapshot, runtime,
         onStart = { left, right -> setupSorter = false; onStartSorter(left, right) },
         onDismiss = { setupSorter = false })
@@ -716,4 +867,5 @@ fun OrganizationHomeScreen(
         onDismiss = { categoryMembers = null }) }
     error?.let { message -> AlertDialog(onDismissRequest = { error = null }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { error = null }) { Text("Close") } }) }
+    }
 }

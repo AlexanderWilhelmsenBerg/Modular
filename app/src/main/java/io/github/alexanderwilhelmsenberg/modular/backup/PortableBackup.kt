@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal const val BACKUP_FORMAT = "modular-launcher-backup"
-internal const val BACKUP_VERSION = 1
+internal const val BACKUP_VERSION = 2
 
 /** Versioned file format. These types deliberately contain no runtime or persisted store state. */
 @Serializable
@@ -26,6 +26,8 @@ internal data class PortableBackup(
     val modulePages: List<BackupModulePage> = emptyList(),
     val widgets: List<BackupWidget> = emptyList(),
     val appearance: BackupAppearance = BackupAppearance(),
+    val popups: List<BackupPopup> = emptyList(),
+    val quickAction: BackupQuickAction? = null,
 )
 
 @Serializable
@@ -158,3 +160,32 @@ internal data class BackupAppearance(
     val wallpaperDimming: Int = 35,
     val showAppIcons: Boolean = true,
 )
+
+@Serializable
+internal sealed interface BackupPopupOwner {
+    @Serializable @SerialName("app")
+    data class App(val app: BackupApp) : BackupPopupOwner
+    @Serializable @SerialName("folder")
+    data class Folder(val id: String) : BackupPopupOwner
+}
+
+@Serializable
+internal sealed interface BackupPopupItem {
+    @Serializable @SerialName("app")
+    data class App(val app: BackupApp) : BackupPopupItem
+    @Serializable @SerialName("shortcut")
+    data class Shortcut(val app: BackupApp, val id: String, val label: String) : BackupPopupItem
+}
+
+@Serializable
+internal data class BackupPopup(val owner: BackupPopupOwner, val items: List<BackupPopupItem>)
+
+@Serializable
+internal sealed interface BackupQuickAction {
+    @Serializable @SerialName("item")
+    data class Item(val item: BackupPopupItem) : BackupQuickAction
+    @Serializable @SerialName("popup")
+    data class Popup(val owner: BackupPopupOwner) : BackupQuickAction
+    @Serializable @SerialName("module")
+    data class Module(val id: String) : BackupQuickAction
+}

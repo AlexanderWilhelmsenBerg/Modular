@@ -53,4 +53,18 @@ internal fun PortableBackup.referencedApps(): Sequence<BackupApp> = sequence {
     for (pin in mostUsed.pins) if (pin is BackupPin.App) yield(pin.app)
     for (presentation in appPresentation) yield(presentation.app)
     yieldAll(home.listeningApps)
+    for (popup in popups) {
+        if (popup.owner is BackupPopupOwner.App) yield(popup.owner.app)
+        popup.items.forEach { yield(it.appReference()) }
+    }
+    when (val action = quickAction) {
+        is BackupQuickAction.Item -> yield(action.item.appReference())
+        is BackupQuickAction.Popup -> if (action.owner is BackupPopupOwner.App) yield(action.owner.app)
+        else -> Unit
+    }
+}
+
+private fun BackupPopupItem.appReference() = when (this) {
+    is BackupPopupItem.App -> app
+    is BackupPopupItem.Shortcut -> app
 }

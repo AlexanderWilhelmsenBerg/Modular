@@ -50,7 +50,7 @@ internal object PortableBackupCodec {
     }
 
     private fun validate(backup: PortableBackup) {
-        require(backup.format == BACKUP_FORMAT && backup.version == BACKUP_VERSION) {
+        require(backup.format == BACKUP_FORMAT && backup.version in 1..BACKUP_VERSION) {
             "Unsupported backup version"
         }
         require(backup.createdAtEpochMillis in 0L..253_402_300_799_999L) { "Invalid backup date" }
@@ -92,6 +92,25 @@ internal object PortableBackupCodec {
                 it.component.valid() && validText(it.name, 120) && validText(it.providerId, 160) &&
                 unique(it.signingDigests, 6) && it.signingDigests.all(digest::matches)
         }) { "Invalid add-on placement" }
+        require(backup.version >= 2 || backup.popups.isEmpty() && backup.quickAction == null) {
+            "Pop-ups require backup format 2"
+        }
+        require(backup.popups.size <= 128 && backup.popups.distinctBy { it.owner }.size == backup.popups.size &&
+            backup.popups.all { popup ->
+                popup.owner.valid() && popup.items.size in 1..24 && popup.items.all { it.valid() } &&
+                    popup.items.distinctBy {
+                        when (it) {
+                            is BackupPopupItem.App -> it.app
+                            is BackupPopupItem.Shortcut -> it.app to it.id
+                        }
+                    }.size == popup.items.size
+            }) { "Invalid pop-up actions" }
+        require(when (val action = backup.quickAction) {
+            null -> true
+            is BackupQuickAction.Item -> action.item.valid()
+            is BackupQuickAction.Popup -> action.owner.valid()
+            is BackupQuickAction.Module -> validText(action.id, 512)
+        }) { "Invalid Quick action" }
         require(backup.widgets.size <= 128 && backup.widgets.all { widget ->
             (widget.page == BackupPage.Home ||
                 (widget.page is BackupPage.Widget && widget.page.id in widgetPages)) &&
@@ -100,6 +119,16 @@ internal object PortableBackupCodec {
                 widget.paddingDp in 0..32 && widget.columnSpan in 0..12 && widget.rowSpan in 0..32 &&
                 widget.gridColumn in -1..11 && widget.gridRow in -1..256
         }) { "Invalid widget placement" }
+    }
+
+    private fun BackupPopupOwner.valid(): Boolean = when (this) {
+        is BackupPopupOwner.App -> true
+        is BackupPopupOwner.Folder -> validText(id, 128)
+    }
+
+    private fun BackupPopupItem.valid(): Boolean = when (this) {
+        is BackupPopupItem.App -> true
+        is BackupPopupItem.Shortcut -> validText(id, 256) && validText(label, 160)
     }
 
     private fun BackupHome.valid(): Boolean =

@@ -1,0 +1,89 @@
+package io.github.alexanderwilhelmsenberg.modular.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.github.alexanderwilhelmsenberg.modular.R
+import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
+
+@Composable
+internal fun LauncherSearchResults(
+    results: List<LauncherSearchResult>,
+    selection: Int,
+    onSelect: (LauncherSearchResult) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val list = rememberLazyListState()
+    LaunchedEffect(selection, results) {
+        if (results.isNotEmpty()) list.scrollToItem(selection.coerceIn(results.indices))
+    }
+    LazyColumn(
+        modifier.background(MaterialTheme.colorScheme.background).testTag("launcher-search-results"),
+        state = list, contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+        if (results.isEmpty()) item {
+            Text("No results", Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        itemsIndexed(results, key = { _, result -> result.key }) { index, result ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .then(if (index == selection && selection > 0)
+                        Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
+                    .clickable { onSelect(result) }.testTag("search-result:${result.key}")
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                    when (result) {
+                        is LauncherSearchResult.App -> rememberAppIcon(result.app)?.let {
+                            Image(it, null, Modifier.fillMaxSize())
+                        }
+                        else -> Icon(painterResource(when (result) {
+                            is LauncherSearchResult.Destination -> R.drawable.ic_home_settings
+                            is LauncherSearchResult.Calculation -> R.drawable.ic_app_action_edit
+                            else -> R.drawable.ic_home_search
+                        }), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(result.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    result.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchSourceSettings(
+    webEnabled: Boolean,
+    setWebEnabled: (Boolean) -> Unit,
+    trailingPopupAccess: Boolean,
+    setTrailingPopupAccess: (Boolean) -> Unit,
+) {
+    SettingsRow(
+        "Web search", "Send the query to your browser when you select Search the web", SettingsIcon.APPS,
+        onClick = { setWebEnabled(!webEnabled) },
+        trailing = { androidx.compose.material3.Switch(webEnabled, null) },
+    )
+    SettingsRow("App row pop-up button", "Show a button beside apps with a pop-up", SettingsIcon.APPS,
+        onClick = { setTrailingPopupAccess(!trailingPopupAccess) },
+        trailing = { androidx.compose.material3.Switch(trailingPopupAccess, null) })
+}

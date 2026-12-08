@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +28,21 @@ class LauncherSearchIntegrationTest {
         rule.onNodeWithTag("home-search-clear").performClick()
         rule.onNodeWithTag("launcher-search-results").assertDoesNotExist()
         rule.onNodeWithTag("workspace-apps-action").assertIsDisplayed()
+    }
+
+    @Test fun longPressOffersAndPinsTheAndroidDeclaredShortcut() {
+        waitFor("home-search-field")
+        rule.onNodeWithTag("home-search-field").performClick().performTextInput("Visibility fixture")
+        rule.waitUntil(15_000) {
+            rule.onAllNodesWithText("Visibility fixture").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Visibility fixture").performTouchInput { longClick() }
+        waitFor("app-action:shortcuts")
+        rule.onNodeWithTag("app-action:shortcuts").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Fixture shortcut").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Pin to pop-up").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Edit pop-up").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Fixture shortcut").assertIsDisplayed()
     }
 
     @Test fun externalProviderContributesActionsOnlyWithGrantAndScopedSubmit() {

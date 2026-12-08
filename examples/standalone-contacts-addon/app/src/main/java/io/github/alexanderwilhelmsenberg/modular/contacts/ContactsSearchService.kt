@@ -16,6 +16,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.BaseModuleService
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.LauncherSearchEndpoint
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.ModuleInstanceContext
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.TrustedCorePolicy
 import java.util.UUID
 
 internal fun Context.canReadContacts() =
@@ -25,6 +26,11 @@ class ContactsSearchService : BaseModuleService() {
     override val descriptorJson by lazy {
         resources.openRawResource(R.raw.module_descriptor).bufferedReader().use { it.readText() }
     }
+
+    override val trustedCorePolicy = TrustedCorePolicy.pinned(mapOf(
+        TrustedCorePolicy.CORE_DEBUG_PACKAGE to setOf("fa9ab6f9a0771e5b29feec3ced42136387995e5f31ef5d75c9a0384259096f88"),
+        TrustedCorePolicy.CORE_RELEASE_PACKAGE to setOf("631f4dcb3498006ae23755926ce3d4ac859fd9d1eb5806c5ca28d2de041f4280"),
+    ))
 
     override fun createCapability(context: ModuleInstanceContext, capabilityId: String): IBinder? {
         if (capabilityId != StandardCapabilities.LauncherSearch.wireValue) return null

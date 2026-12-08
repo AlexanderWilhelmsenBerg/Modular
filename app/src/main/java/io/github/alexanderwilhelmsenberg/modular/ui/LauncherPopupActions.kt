@@ -26,7 +26,7 @@ internal class PopupAccess(
     val showShortcuts: (LaunchableApp) -> Unit,
 )
 
-internal val LocalPopupAccess = staticCompositionLocalOf<PopupAccess?> { null }
+internal val LocalPopupAccess = compositionLocalOf<PopupAccess?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,13 +73,16 @@ internal fun PopupItemRows(
 ) {
     val appByKey = remember(apps) { apps.associateBy { it.key } }
     val shortcutApps = remember(entries) { entries.filterIsInstance<PopupItem.Shortcut>().map { it.value.app }.distinct() }
-    val live by produceState(emptyMap<AppKey, Set<String>>(), shortcutApps, shortcuts) {
-        value = shortcutApps.associateWith { key -> shortcuts.list(key).mapTo(HashSet()) { it.id } }
+    val hasShortcutHost = LocalPopupAccess.current?.shortcutHost == true
+    val live by produceState(emptyMap<AppKey, Set<String>>(), shortcutApps, shortcuts, hasShortcutHost) {
+        value = if (hasShortcutHost) shortcutApps.associateWith { key -> shortcuts.list(key).mapTo(HashSet()) { it.id } }
+        else emptyMap()
     }
     for (item in entries) {
         val available = when (item) {
             is PopupItem.App -> appByKey[item.key]?.enabled == true
-            is PopupItem.Shortcut -> appByKey[item.value.app]?.enabled == true && item.value.id in live[item.value.app].orEmpty()
+            is PopupItem.Shortcut -> hasShortcutHost && appByKey[item.value.app]?.enabled == true &&
+                item.value.id in live[item.value.app].orEmpty()
         }
         ActionLine(popupItemLabel(item, appByKey), if (available) null else "Unavailable",
             onClick = if (available) ({ onSelect(item) }) else null)

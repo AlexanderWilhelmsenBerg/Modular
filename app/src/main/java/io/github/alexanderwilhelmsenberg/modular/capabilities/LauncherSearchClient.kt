@@ -10,6 +10,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContrac
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.ILauncherSearchCapability
 import io.github.alexanderwilhelmsenberg.modular.ui.SurfaceBinderCalls
 import java.util.UUID
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
@@ -71,15 +72,20 @@ internal class LauncherSearchClient(
         val endpoint = java.util.concurrent.atomic.AtomicReference<ILauncherSearchCapability>()
         return try {
             val result = SurfaceBinderCalls.run(3_200) {
-                check(isAllowed(source))
-                val binder = runBlocking {
-                    router.acquireModuleBinder(source.route, source.instance?.id ?: "launcher-search",
-                        source.instance?.configurationJson ?: "{}").getOrThrow()
+                check(searchSlots.tryAcquire()) { "Add-on search is busy" }
+                try {
+                    check(isAllowed(source))
+                    val binder = runBlocking {
+                        router.acquireModuleBinder(source.route, source.instance?.id ?: "launcher-search",
+                            source.instance?.configurationJson ?: "{}").getOrThrow()
+                    }
+                    val remote = ILauncherSearchCapability.Stub.asInterface(binder)
+                    endpoint.set(remote)
+                    check(isAllowed(source))
+                    operation(remote)
+                } finally {
+                    searchSlots.release()
                 }
-                val remote = ILauncherSearchCapability.Stub.asInterface(binder)
-                endpoint.set(remote)
-                check(isAllowed(source))
-                operation(remote)
             }
             result.takeIf { isAllowed(source) }
         } catch (_: TimeoutCancellationException) {
@@ -91,5 +97,8 @@ internal class LauncherSearchClient(
         } catch (_: Exception) {
             null
         }
+    }
+    private companion object {
+        val searchSlots = Semaphore(2)
     }
 }

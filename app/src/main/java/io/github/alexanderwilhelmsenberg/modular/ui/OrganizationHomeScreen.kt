@@ -326,10 +326,13 @@ internal fun OrganizationHomeScreen(
             }
         }
     }
-    val popupAccess = shortcuts?.takeIf { sorterController == null }?.let {
-        PopupAccess(it, shortcutHost, trailingPopupAccess,
-            { key -> snapshot.popups.any { popup -> popup.owner == PopupOwner.App(key) } },
-            ::openPopup, { owner -> editPopup = owner }, { app -> shortcutApp = app })
+    val openCurrentPopup by rememberUpdatedState(::openPopup)
+    val popupAccess = remember(shortcuts, shortcutHost, trailingPopupAccess, snapshot.popups, sorterController) {
+        shortcuts?.takeIf { sorterController == null }?.let {
+            val owners = snapshot.popups.mapTo(HashSet()) { popup -> popup.owner }
+            PopupAccess(it, shortcutHost, trailingPopupAccess, { key -> PopupOwner.App(key) in owners },
+                { owner -> openCurrentPopup(owner) }, { owner -> editPopup = owner }, { app -> shortcutApp = app })
+        }
     }
     val sorter = sorterController?.state?.collectAsState()?.value
     LaunchedEffect(catalog, hiddenKeys, sorterController) {
@@ -717,10 +720,13 @@ internal fun OrganizationHomeScreen(
                 LauncherSearchIndex(eligibleApps, folders)
             }
             val providerRegistry by produceState(emptyList<ProviderSearchAction>(), searchVisible, searchSources, searchProvider) {
-                value = if (searchVisible && searchProvider != null) coroutineScope {
-                    searchSources.take(4).map { source -> async { searchProvider.list(source).orEmpty() } }
-                        .awaitAll().flatten()
-                } else emptyList()
+                value = emptyList()
+                if (searchVisible && searchProvider != null) coroutineScope {
+                    for (batch in searchSources.chunked(2)) {
+                        value = value + batch.map { source -> async { searchProvider.list(source).orEmpty() } }
+                            .awaitAll().flatten()
+                    }
+                }
             }
             val scoped = providerScope
             LaunchedEffect(scoped, searchSources) {

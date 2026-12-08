@@ -35,6 +35,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.WorkspaceSurfaceState
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.IWorkspaceSurfaceCapability
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.IWorkspaceSurfaceHost
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.IWorkspaceSurfaceSession
+import java.lang.ref.WeakReference
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -58,6 +59,7 @@ class WorkspaceSurfaceScope internal constructor(
     private val closed = AtomicBoolean(false)
     private val cleanup = mutableListOf<() -> Unit>()
     private val cleanupLock = Any()
+    private val dialogs = mutableListOf<WeakReference<Dialog>>()
     @Volatile private var state = WorkspaceSurfaceState(false)
     @Volatile var onBackRequested: (() -> Boolean)? = null
 
@@ -98,7 +100,23 @@ class WorkspaceSurfaceScope internal constructor(
             type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
             this.token = token
         }
+        dialogs.removeAll { reference ->
+            val existing = reference.get()
+            existing == null || existing === dialog
+        }
+        dialogs += WeakReference(dialog)
         return dialog
+    }
+
+    internal fun dispatchDialogBack(): Boolean {
+        val dialog = dialogs.asReversed().firstNotNullOfOrNull { reference ->
+            reference.get()?.takeIf { it.isShowing }
+        } ?: return false
+        // Core forwards a completed Back action over Binder. On newer Android versions,
+        // synthetic Back key events do not invoke the dialog's predictive Back callback.
+        @Suppress("DEPRECATION")
+        dialog.onBackPressed()
+        return true
     }
 
     internal fun updateHost(spec: WorkspaceSurfaceHostSpec) { if (!closed.get()) hostFlow.value = spec }
@@ -111,7 +129,13 @@ class WorkspaceSurfaceScope internal constructor(
         }
         onBackRequested = null
         windowTokenFlow.value = null
-        runCleanupOnMain(actions)
+        runCleanupOnMain(actions + {
+            val retiredDialogs = dialogs.asReversed().mapNotNull { it.get() }
+            dialogs.clear()
+            retiredDialogs.forEach { dialog ->
+                if (dialog.isShowing) runCatching { dialog.dismiss() }
+            }
+        })
     }
 
     private fun runCleanupOnMain(actions: List<() -> Unit>) {
@@ -268,6 +292,7 @@ abstract class WorkspaceSurfaceEndpoint(
             check(!closed.get()) { "Surface session closed" }
             return onMain {
                 check(!closed.get()) { "Surface session closed" }
+                if (scope?.dispatchDialogBack() == true) return@onMain true
                 if (dispatchOwnedPopupBack()) return@onMain true
                 val dispatcher = owner?.onBackPressedDispatcher
                 if (dispatcher?.hasEnabledCallbacks() == true) {

@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -41,7 +42,7 @@ class UsageAccessActivity : Activity() {
         content.addView(TextView(this).apply {
             text = getString(R.string.settings_heading)
             textSize = 30f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", 0)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         content.addView(TextView(this).apply {
             text = getString(R.string.settings_explanation)

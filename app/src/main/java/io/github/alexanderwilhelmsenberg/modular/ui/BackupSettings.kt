@@ -20,11 +20,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.github.alexanderwilhelmsenberg.modular.backup.BACKUP_MIME_TYPE
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupController
+import io.github.alexanderwilhelmsenberg.modular.backup.backupFileName
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
 import java.text.DateFormat
-import java.time.LocalDate
 import java.util.Date
 
 @Composable
@@ -36,7 +37,7 @@ internal fun BackupSettings(
     onOpenFolders: () -> Unit,
 ) {
     val state by controller.state.collectAsState()
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME_TYPE)) {
         it?.let(controller::export)
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
@@ -88,13 +89,15 @@ internal fun BackupSettings(
                 }
             }
             else -> {
-                SettingsRow("Create backup", "Save your launcher layout to a file", SettingsIcon.UPDATES,
-                    Modifier.testTag("backup-create"), onClick = if (state.busy) null else ({
-                        create.launch("Modular-backup-${LocalDate.now()}.json")
+                SettingsRow("Save to Downloads", "Save your launcher layout as a backup file", SettingsIcon.UPDATES,
+                    Modifier.testTag("backup-create"), onClick = if (state.busy) null else controller::exportToDownloads)
+                SettingsRow("Choose backup location", "Save the backup to another folder", SettingsIcon.FOLDER,
+                    Modifier.testTag("backup-choose-location"), onClick = if (state.busy) null else ({
+                        create.launch(backupFileName())
                     }))
                 SettingsRow("Restore backup", "Review a saved launcher setup", SettingsIcon.UPDATES,
                     Modifier.testTag("backup-open"), onClick = if (state.busy) null else ({
-                        open.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        open.launch(arrayOf(BACKUP_MIME_TYPE, "text/plain", "application/octet-stream"))
                     }))
                 if (state.hasUndo) {
                     SettingsRow("Undo restore", "Return to the setup before your last restore", SettingsIcon.HOME,

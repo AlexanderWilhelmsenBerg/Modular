@@ -1,17 +1,22 @@
 package io.github.alexanderwilhelmsenberg.modular.backup
 
 import android.appwidget.AppWidgetManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.LauncherApps
 import android.net.Uri
+import android.os.Environment
 import android.os.Process
 import android.os.UserManager
+import android.provider.MediaStore
+import android.util.Log
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceSettingsStore
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCatalog
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCustomizationStore
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetStageJournal
 import io.github.alexanderwilhelmsenberg.modular.widgets.workspaceHostToken
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +26,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal const val BACKUP_MIME_TYPE = "application/json"
+internal fun backupFileName() = "Modular-backup-${LocalDate.now()}.json"
 
 internal data class BackupUiState(
     val busy: Boolean = false,
@@ -67,7 +75,40 @@ internal class BackupController(
 
     fun retryRecovery() = launch("Could not recover the launcher setup.") { initialize() }
 
-    fun export(uri: Uri) = launch("Could not save the backup. Choose another location and try again.") {
+    fun export(uri: Uri) = saveBackup("Could not write the backup to the selected location.") { bytes ->
+        writeBackup(uri, bytes)
+        "Backup saved."
+    }
+
+    fun exportToDownloads() = saveBackup("Could not write the backup to Downloads. Try Choose backup location.") { bytes ->
+        val resolver = context.contentResolver
+        val name = backupFileName()
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, BACKUP_MIME_TYPE)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        var published = false
+        try {
+            writeBackup(uri, bytes)
+            val displayName = runCatching {
+                resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }
+            }.getOrNull()
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(resolver.update(uri, ready, null, null) == 1)
+            published = true
+            if (displayName == null) "Backup saved to Downloads." else "Saved $displayName to Downloads."
+        } finally {
+            if (!published) runCatching { resolver.delete(uri, null, null) }
+        }
+    }
+
+    private fun saveBackup(destinationError: String, write: (ByteArray) -> String) = launch(
+        "Could not prepare a backup of the current launcher setup."
+    ) {
         val bytes = BackupWriteGate.userWrite {
             val (layout, mostUsed) = organization.readBackupOrganization()
             val customization = appCustomizations.decodeBackupCustomization(appCustomizations.readBackupCustomization())
@@ -82,8 +123,19 @@ internal class BackupController(
             }
             PortableBackupCodec.encode(file)
         }
-        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
-        mutableState.update { it.copy(message = "Backup saved.") }
+        val message = try {
+            write(bytes)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w("LauncherBackup", "Export write failed (${failure.javaClass.simpleName})")
+            destinationError
+        }
+        mutableState.update { it.copy(message = message) }
+    }
+
+    private fun writeBackup(uri: Uri, bytes: ByteArray) {
+        checkNotNull(context.contentResolver.openOutputStream(uri, "w")).use { it.write(bytes) }
     }
 
     fun open(uri: Uri) = launch("Could not open this backup. Check that it is a valid Modular backup.") {

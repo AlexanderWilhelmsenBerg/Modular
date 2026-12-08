@@ -6,7 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupOrganizationRecords
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
+import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettingsStore
+import io.github.alexanderwilhelmsenberg.modular.mostused.SavedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.SavedPinRef
 import io.github.alexanderwilhelmsenberg.modular.mostused.coreMostUsedDataStore
 import io.github.alexanderwilhelmsenberg.modular.mostused.decodeMostUsedSettings
@@ -93,6 +97,48 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
 
     suspend fun currentSnapshot(): OrganizationSnapshot = snapshots.first()
 
+    internal suspend fun readBackupOrganization(): Pair<OrganizationSnapshot, MostUsedSettings> {
+        val preferences = dataStore.data.first()
+        return decodeSnapshot(preferences) to decodeMostUsedSettings(preferences[mostUsedSettingsKey]).public()
+    }
+
+    internal suspend fun readBackupRecords(): BackupOrganizationRecords = dataStore.data.first().let {
+        BackupOrganizationRecords(it[organizationKey], it[mostUsedSettingsKey])
+    }
+
+    internal fun prepareBackupRecords(
+        snapshot: OrganizationSnapshot,
+        enabled: Boolean,
+        days: Int,
+        suggestedCount: Int,
+    ): BackupOrganizationRecords {
+        validate(snapshot)
+        val encoded = encodeOrganization(snapshot)
+        require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
+            "Restored organization exceeds the launcher size limit"
+        }
+        return BackupOrganizationRecords(encoded, encodeMostUsedSettings(SavedSettings(
+            enabled = enabled, days = days, suggestedCount = suggestedCount,
+            pinRefs = snapshot.pins.map(SavedPinRef::from), pinSchemaVersion = 2,
+            enabledTouched = true, daysTouched = true, countTouched = true, pinsTouched = true,
+            sourceTouched = true,
+        )))
+    }
+
+    internal suspend fun replaceBackupRecords(records: BackupOrganizationRecords) {
+        dataStore.edit { preferences ->
+            val revision = decodeSnapshot(preferences).revision
+            if (records.organization == null) preferences.remove(organizationKey)
+            else preferences[organizationKey] = records.organization
+            if (records.mostUsed == null) preferences.remove(mostUsedSettingsKey)
+            else preferences[mostUsedSettingsKey] = records.mostUsed
+            val restored = decodeSnapshot(preferences).copy(revision = revision + 1)
+            preferences[organizationKey] = encodeOrganization(restored)
+        }
+        mutableError.value = null
+    }
+
+
     suspend fun ensurePinMigration(): Result<Unit> = try {
         dataStore.edit { preferences ->
             val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
@@ -150,26 +196,28 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
     private suspend fun mutate(transform: (OrganizationSnapshot) -> OrganizationSnapshot): Result<OrganizationSnapshot> {
         var committed: OrganizationSnapshot? = null
         return try {
-            dataStore.edit { preferences ->
-                val before = decodeSnapshot(preferences)
-                val changed = transform(before)
-                val next = if (changed == before) before else changed.copy(revision = before.revision + 1)
-                val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
-                validate(next)
-                val encoded = encodeOrganization(next)
-                require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
-                    "Organization storage limit reached"
+            BackupWriteGate.userWrite {
+                dataStore.edit { preferences ->
+                    val before = decodeSnapshot(preferences)
+                    val changed = transform(before)
+                    val next = if (changed == before) before else changed.copy(revision = before.revision + 1)
+                    val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
+                    validate(next)
+                    val encoded = encodeOrganization(next)
+                    require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
+                        "Organization storage limit reached"
+                    }
+                    preferences[organizationKey] = encoded
+                    val refs = next.pins.map(SavedPinRef::from)
+                    if (settings.pinRefs != refs) {
+                        preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
+                            settings.copy(pinRefs = refs, pinSchemaVersion = 2,
+                                pinsTouched = settings.pinsTouched ||
+                                before.pins != next.pins),
+                        )
+                    }
+                    committed = next.copy(pinsMigrated = true)
                 }
-                preferences[organizationKey] = encoded
-                val refs = next.pins.map(SavedPinRef::from)
-                if (settings.pinRefs != refs) {
-                    preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
-                        settings.copy(pinRefs = refs, pinSchemaVersion = 2,
-                            pinsTouched = settings.pinsTouched ||
-                            before.pins != next.pins),
-                    )
-                }
-                committed = next.copy(pinsMigrated = true)
             }
             val result = requireNotNull(committed)
             lastGood.value = result
@@ -407,7 +455,11 @@ private fun validate(snapshot: OrganizationSnapshot) {
     validWidgetPages.add(WorkspacePageId.HOME)
     require(snapshot.widgets.size <= OrganizationLimits.MAX_WIDGETS &&
         snapshot.widgets.map { it.appWidgetId }.distinct().size == snapshot.widgets.size &&
-        snapshot.widgets.all { widget -> widget.appWidgetId > 0 &&
+        snapshot.widgets.all { widget ->
+            (widget.appWidgetId > 0 && widget.restoreProfileSerial == null ||
+                widget.appWidgetId in -OrganizationLimits.MAX_WIDGETS..-1 &&
+                widget.hostToken.isEmpty() && widget.restoreProfileSerial != null &&
+                widget.restoreProfileSerial >= -1) &&
             widget.pageId in validWidgetPages &&
             widget.provider.length in 3..512 && widget.provider.contains('/') &&
             widget.provider.none { it.isISOControl() } &&
@@ -485,12 +537,12 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val members: List<SavedKey>, val placement: FolderPlacement,
     val visibilityMode: FolderVisibilityMode, val matchMode: FolderMatchMode,
     val unknownFallback: UnknownFallback, val conditionIds: List<String>,
-    val iconId: String = "folder") {
+    val iconId: String = "folder", val rulesNeedReconnect: Boolean = false) {
     fun public() = FolderDefinition(id, name, members.map { it.public() }, placement,
-        visibilityMode, matchMode, unknownFallback, conditionIds, iconId)
+        visibilityMode, matchMode, unknownFallback, conditionIds, iconId, rulesNeedReconnect)
     companion object { fun from(folder: FolderDefinition) = SavedFolder(folder.id, folder.name,
         folder.members.map(SavedKey::from), folder.placement, folder.visibilityMode,
-        folder.matchMode, folder.unknownFallback, folder.conditionIds, folder.iconId) }
+        folder.matchMode, folder.unknownFallback, folder.conditionIds, folder.iconId, folder.rulesNeedReconnect) }
 }
 @Serializable private data class SavedMembership(val categoryId: String, val app: SavedKey,
     val override: MembershipOverride, val token: Long) {
@@ -534,13 +586,14 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val provider: String, val heightDp: Int, val hostToken: String = "",
     val span: Int = 2, val paddingDp: Int = 0,
     val columnSpan: Int = 0, val rowSpan: Int = 0,
-    val gridColumn: Int = -1, val gridRow: Int = -1) {
+    val gridColumn: Int = -1, val gridRow: Int = -1,
+    val restoreProfileSerial: Long? = null) {
     fun public() = WorkspaceWidget(appWidgetId, pageId, provider, heightDp, hostToken, span,
-        paddingDp, columnSpan, rowSpan, gridColumn, gridRow)
+        paddingDp, columnSpan, rowSpan, gridColumn, gridRow, restoreProfileSerial)
     companion object { fun from(widget: WorkspaceWidget) = SavedWidget(widget.appWidgetId,
         widget.pageId, widget.provider, widget.heightDp, widget.hostToken,
         widget.span, widget.paddingDp, widget.columnSpan, widget.rowSpan,
-        widget.gridColumn, widget.gridRow) }
+        widget.gridColumn, widget.gridRow, widget.restoreProfileSerial) }
 }
 @Serializable private data class SavedListeningPreferences(
     val enabled: Boolean = false,

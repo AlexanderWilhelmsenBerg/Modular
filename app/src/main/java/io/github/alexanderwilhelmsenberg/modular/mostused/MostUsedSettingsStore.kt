@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
 import io.github.alexanderwilhelmsenberg.modular.organization.HomePinRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -188,11 +189,13 @@ class MostUsedSettingsStore internal constructor(private val dataStore: DataStor
     }
 
     private suspend fun write(change: (SavedSettings) -> SavedSettings): Result<Unit> = try {
-        dataStore.edit { preferences ->
-            val next = change(decodeMostUsedSettings(preferences[mostUsedSettingsKey]))
-            preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
-                if (next.pinRefs == null) next else next.copy(pinSchemaVersion = 2),
-            )
+        BackupWriteGate.userWrite {
+            dataStore.edit { preferences ->
+                val next = change(decodeMostUsedSettings(preferences[mostUsedSettingsKey]))
+                preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
+                    if (next.pinRefs == null) next else next.copy(pinSchemaVersion = 2),
+                )
+            }
         }
         mutableError.value = null
         Result.success(Unit)

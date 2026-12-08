@@ -53,6 +53,7 @@ data class FolderDefinition(
     val conditionIds: List<String> = emptyList(),
     /** Stable bundled icon ID. Unknown future IDs are retained in storage. */
     val iconId: String = "folder",
+    val rulesNeedReconnect: Boolean = false,
 )
 
 sealed interface HomePageId {

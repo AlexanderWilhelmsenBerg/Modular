@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,19 @@ class AppCustomizationStore internal constructor(private val dataStore: DataStor
 
     suspend fun currentCustomizations(): AppCustomizations = customizations.first()
 
+    internal suspend fun readBackupCustomization(): String? = dataStore.data.first()[customizationsKey]
+    internal fun encodeBackupCustomization(value: AppCustomizations): String = encode(value)
+    internal fun decodeBackupCustomization(raw: String?): AppCustomizations = decode(raw)
+
+    internal suspend fun replaceBackupCustomization(raw: String?) {
+        dataStore.edit { preferences ->
+            if (raw == null) preferences.remove(customizationsKey)
+            else preferences[customizationsKey] = encode(decode(raw))
+        }
+        mutableError.value = null
+    }
+
+
     suspend fun setLabel(key: AppKey, label: String?): Result<Unit> = write { current ->
         val normalized = normalizeCustomAppLabel(label)
         val labels = current.labels.toMutableMap()
@@ -66,9 +80,11 @@ class AppCustomizationStore internal constructor(private val dataStore: DataStor
     }
 
     private suspend fun write(transform: (AppCustomizations) -> AppCustomizations): Result<Unit> = try {
-        dataStore.edit { preferences ->
-            val next = transform(decode(preferences[customizationsKey]))
-            preferences[customizationsKey] = encode(next)
+        BackupWriteGate.userWrite {
+            dataStore.edit { preferences ->
+                val next = transform(decode(preferences[customizationsKey]))
+                preferences[customizationsKey] = encode(next)
+            }
         }
         mutableError.value = null
         Result.success(Unit)

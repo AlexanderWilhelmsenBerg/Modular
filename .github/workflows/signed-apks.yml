@@ -18,6 +18,15 @@ on:
           - files-only
           - most-used-only
           - core-only
+      channel:
+        description: APK channel to build and publish
+        type: choice
+        required: false
+        default: both
+        options:
+          - debug
+          - release
+          - both
       publish_release:
         description: Publish verified APKs to GitHub Releases for the in-app updater
         type: boolean
@@ -68,52 +77,45 @@ jobs:
           path.touch(mode=0o600, exist_ok=False)
           path.write_bytes(data)
           PY
-      - name: Build selected persistent debug and release APKs
+      - name: Build selected signed APKs
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
           MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
           BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
+          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
+          INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
         run: |
           python3 scripts/verify-keystore.py --expected-certificates docs/signing-certificates.json
-          case "$BUILD_TARGET" in
-            all-official) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            most-used-only) gradle :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache ;;
-            home-assistant-only) gradle :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease --no-configuration-cache ;;
-            proxmox-only) gradle :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            add-ons) gradle :addon-files:assembleDebug :addon-files:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            home-screens) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease :addon-home-assistant:assembleDebug :addon-home-assistant:assembleRelease :addon-proxmox:assembleDebug :addon-proxmox:assembleRelease --no-configuration-cache ;;
-            core-and-files) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            files-only) gradle :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            core-only) gradle :app:assembleDebug :app:assembleRelease --no-configuration-cache ;;
-            *) exit 2 ;;
-          esac
-      - name: Build legacy/reference add-on APKs for SDK testing
-        if: ${{ inputs.include_reference_addons && inputs.build_target == 'core-and-files' }}
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-        run: gradle :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache
+          args=(--target "$BUILD_TARGET" --channel "$BUILD_CHANNEL")
+          if [ "$INCLUDE_REFERENCE" = "true" ]; then
+            args+=(--include-reference)
+          fi
+          task_list=$(python3 scripts/publish-updates.py build-tasks "${args[@]}")
+          read -r -a tasks <<< "$task_list"
+          gradle "${tasks[@]}" --no-configuration-cache
       - name: Verify selected APK signatures and variant identities
         env:
           BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
+          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
           INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
         run: |
+          verify=(python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --channel "$BUILD_CHANNEL")
           case "$BUILD_TARGET" in
             all-official)
-              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only
-              python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only
+              "${verify[@]}" --core-only
+              "${verify[@]}" --add-ons-only
               ;;
-            most-used-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --official-module addon-most-used ;;
-            home-assistant-only|proxmox-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --dashboard-only "${BUILD_TARGET%-only}" ;;
-            add-ons) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --add-ons-only ;;
-            home-screens) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files --include-home-addons ;;
-            files-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --files-only ;;
-            core-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only ;;
+            most-used-only) "${verify[@]}" --official-module addon-most-used ;;
+            home-assistant-only|proxmox-only) "${verify[@]}" --dashboard-only "${BUILD_TARGET%-only}" ;;
+            add-ons) "${verify[@]}" --add-ons-only ;;
+            home-screens) "${verify[@]}" --core-only --include-files --include-home-addons ;;
+            files-only) "${verify[@]}" --files-only ;;
+            core-only) "${verify[@]}" --core-only ;;
             core-and-files)
               if [ "$INCLUDE_REFERENCE" = "true" ]; then
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --include-files
+                "${verify[@]}" --include-files
               else
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files
+                "${verify[@]}" --core-only --include-files
               fi ;;
             *) exit 2 ;;
           esac
@@ -123,9 +125,10 @@ jobs:
         if: ${{ inputs.publish_release }}
         env:
           BUILD_TARGET: ${{ inputs.build_target }}
+          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
         run: |
           python3 scripts/test-publish-updates.py
-          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
+          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --channel "$BUILD_CHANNEL" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
       - name: Upload verified assets for publication
         if: ${{ inputs.publish_release }}
         uses: actions/upload-artifact@v4
@@ -147,8 +150,7 @@ jobs:
         with:
           name: modular-signed-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/*/app-*.apk
           if-no-files-found: error
       - name: Upload signed Files APKs
         if: ${{ contains(fromJSON('["all-official","core-and-files","files-only","home-screens"]'), inputs.build_target) }}
@@ -156,8 +158,7 @@ jobs:
         with:
           name: modular-files-signed-apks
           path: |
-            addon-files/build/outputs/apk/debug/addon-files-debug.apk
-            addon-files/build/outputs/apk/release/addon-files-release.apk
+            addon-files/build/outputs/apk/*/addon-files-*.apk
           if-no-files-found: error
       - name: Upload legacy/reference add-on APKs
         if: ${{ inputs.include_reference_addons && inputs.build_target == 'core-and-files' }}
@@ -165,10 +166,8 @@ jobs:
         with:
           name: modular-reference-addons
           path: |
-            reference-sort-alphabetical/build/outputs/apk/debug/reference-sort-alphabetical-debug.apk
-            reference-sort-alphabetical/build/outputs/apk/release/reference-sort-alphabetical-release.apk
-            addon-most-used/build/outputs/apk/debug/addon-most-used-debug.apk
-            addon-most-used/build/outputs/apk/release/addon-most-used-release.apk
+            reference-sort-alphabetical/build/outputs/apk/*/reference-sort-alphabetical-*.apk
+            addon-most-used/build/outputs/apk/*/addon-most-used-*.apk
           if-no-files-found: error
       - name: Upload all signed add-ons
         if: ${{ contains(fromJSON('["all-official","add-ons"]'), inputs.build_target) }}

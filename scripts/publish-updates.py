@@ -74,16 +74,24 @@ def merge_catalog(previous, proposed):
     return dict(schemaVersion=1, packages=[catalog[key] for key in sorted(catalog)]), added
 
 
-def stage(target, tag, directory):
+def build_tasks(target, channel, include_reference=False):
+    modules = TARGETS[target]
+    if include_reference and target == "core-and-files":
+        modules += ("reference-sort-alphabetical", "addon-most-used")
+    return [f":{module}:assemble{variant.capitalize()}"
+            for module in modules for variant in SIGNING["selected_variants"](channel)]
+
+
+def stage(target, tag, directory, channel="both"):
     if not TAG.fullmatch(tag):
         raise ValueError("Unexpected release tag")
     directory.mkdir(parents=True, exist_ok=True)
     entries = []
     for module in TARGETS[target]:
-        for channel, suffix in CHANNELS.items():
-            name = f"{module}-{channel}.apk"
-            path = Path(module, "build", "outputs", "apk", channel, name)
-            entries.append(release_entry(path, MODULES[module] + suffix, tag))
+        for variant in SIGNING["selected_variants"](channel):
+            name = f"{module}-{variant}.apk"
+            path = Path(module, "build", "outputs", "apk", variant, name)
+            entries.append(release_entry(path, MODULES[module] + CHANNELS[variant], tag))
             shutil.copyfile(path, directory / name)
     data = dict(schemaVersion=1, packages=entries)
     checked_manifest(data)
@@ -140,12 +148,19 @@ def main():
     prepare = commands.add_parser("stage")
     prepare.add_argument("--target", choices=TARGETS, required=True)
     prepare.add_argument("--tag", required=True)
+    prepare.add_argument("--channel", choices=("both", *CHANNELS), default="both")
     prepare.add_argument("directory", type=Path)
+    tasks = commands.add_parser("build-tasks")
+    tasks.add_argument("--target", choices=TARGETS, required=True)
+    tasks.add_argument("--channel", choices=("both", *CHANNELS), default="both")
+    tasks.add_argument("--include-reference", action="store_true")
     release = commands.add_parser("publish")
     release.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.command == "stage":
-        stage(args.target, args.tag, args.directory)
+        stage(args.target, args.tag, args.directory, args.channel)
+    elif args.command == "build-tasks":
+        print(*build_tasks(args.target, args.channel, args.include_reference))
     else:
         publish(args.directory)
 

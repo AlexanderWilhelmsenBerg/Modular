@@ -76,14 +76,14 @@ internal class LauncherSearchClient(
             val result = SurfaceBinderCalls.run(3_200) {
                 check(searchSlots.tryAcquire()) { "Add-on search is busy" }
                 try {
-                    check(isAllowed(source))
+                    check(isAllowed(source)) { "Source changed before binding" }
                     val binder = runBlocking {
                         router.acquireModuleBinder(source.route, source.instance?.id ?: "launcher-search",
                             source.instance?.configurationJson ?: "{}").getOrThrow()
                     }
                     val remote = ILauncherSearchCapability.Stub.asInterface(binder)
                     endpoint.set(remote)
-                    check(isAllowed(source))
+                    check(isAllowed(source)) { "Source changed before dispatch" }
                     operation(remote)
                 } finally {
                     searchSlots.release()
@@ -98,7 +98,8 @@ internal class LauncherSearchClient(
             endpoint.get()?.let { runCatching { onCancel(it) } }
             throw cancelled
         } catch (failure: Exception) {
-            Log.d("LauncherSearch", "Add-on $stage failed (${failure.javaClass.simpleName})")
+            val origin = failure.stackTrace.firstOrNull { it.className.startsWith("io.github.alexanderwilhelmsenberg.") }
+            Log.d("LauncherSearch", "Add-on $stage failed (${failure.javaClass.simpleName}) at ${origin?.fileName}:${origin?.lineNumber}")
             null
         }
     }

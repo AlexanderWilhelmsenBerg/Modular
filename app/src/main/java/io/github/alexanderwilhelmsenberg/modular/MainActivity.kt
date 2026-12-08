@@ -441,13 +441,13 @@ class MainActivity : ComponentActivity() {
                     }
                     val providerSearch = remember {
                         LauncherSearchClient(capabilityRouter) { source ->
-                            source.route in capabilityRouter.routes.value &&
-                                source.grantKey in searchPreferences.getStringSet("providers", emptySet()).orEmpty() &&
-                                contextManager.active.value.resolvedBindings.firstOrNull {
-                                    it.route == source.route
-                                }?.instance == source.instance &&
-                                modulePageIdentityResolver.resolve(source.component.packageName)
-                                    .getOrNull()?.key == source.identity
+                            val activeRoute = source.route in capabilityRouter.routes.value
+                            val consent = source.grantKey in searchPreferences.getStringSet("providers", emptySet()).orEmpty()
+                            val activeInstance = contextManager.active.value.resolvedBindings.firstOrNull {
+                                it.route == source.route
+                            }?.instance
+                            val identity = modulePageIdentityResolver.resolve(source.component.packageName).getOrNull()?.key
+                            activeRoute && consent && activeInstance == source.instance && identity == source.identity
                         }
                     }
                     val activationError by

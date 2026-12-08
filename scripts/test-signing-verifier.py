@@ -56,12 +56,18 @@ class SignerOutputTest(unittest.TestCase):
                 package += ".debug"
             return f"package: name='{package}'\n" + ("application-debuggable\n" if variant == "debug" else "")
 
-        with patch.object(sys, "argv", ["verify-signed-apks.py", "--core-only"]), \
-             patch("subprocess.check_output", side_effect=fake_check_output), \
-             patch.dict(verifier["main"].__globals__, {"android_tool": lambda name: Path(name)}):
-            verifier["main"]()
-        self.assertEqual(["debug", "debug", "release", "release"],
-                         [path.parts[-2] for path in checked])
+        for channel, variants in (
+            ("both", ["debug", "debug", "release", "release"]),
+            ("debug", ["debug", "debug"]),
+            ("release", ["release", "release"]),
+        ):
+            with self.subTest(channel=channel), \
+                 patch.object(sys, "argv", ["verify-signed-apks.py", "--core-only", "--channel", channel]), \
+                 patch("subprocess.check_output", side_effect=fake_check_output), \
+                 patch.dict(verifier["main"].__globals__, {"android_tool": lambda name: Path(name)}):
+                checked.clear()
+                verifier["main"]()
+                self.assertEqual(variants, [path.parts[-2] for path in checked])
 
     def test_sdk37_scheme_label(self):
         self.assertEqual((CERT, KEY), identity("Number of signers: 1\n" + report("V2 Signer:")))

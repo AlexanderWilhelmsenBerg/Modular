@@ -1,6 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular.organization
 
 import android.content.Context
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -16,7 +17,7 @@ class OrganizationRuntime(context: Context, val store: OrganizationStore) {
     suspend fun initialize() = mutations.withLock {
         val current = store.currentSnapshot()
         // A fallback empty snapshot must never erase the records of an unreadable document.
-        if (store.error.value == null) cleanup(current)
+        if (store.error.value == null && !BackupWriteGate.recoveryRequired) cleanup(current)
     }
 
     suspend fun update(batch: OrganizationBatch): Result<OrganizationSnapshot> = mutations.withLock {
@@ -36,7 +37,7 @@ class OrganizationRuntime(context: Context, val store: OrganizationStore) {
                 if (current.revision != expectedRevision) return@withLock Result.failure(
                     IllegalStateException("Folder settings changed. Reopen them and try again."))
                 val refs = withContext(Dispatchers.IO) { conditions.stage(rules) }
-                val updated = folder.copy(conditionIds = refs)
+                val updated = folder.copy(conditionIds = refs, rulesNeedReconnect = false)
                 val edit = if (current.folders.any { it.id == folder.id }) OrganizationEdit.UpdateFolder(updated)
                     else OrganizationEdit.CreateFolder(updated)
                 val result = store.update(OrganizationBatch(listOf(edit), expectedRevision))
@@ -53,7 +54,7 @@ class OrganizationRuntime(context: Context, val store: OrganizationStore) {
 
     private suspend fun cleanup(snapshot: OrganizationSnapshot) = withContext(Dispatchers.IO) {
         // Cleanup is recoverable at startup; it must not turn a committed save into a reported failure.
-        runCatching { conditions.reconcile(snapshot.folders.flatMap { it.conditionIds }.toSet()) }
+        runCatching { conditions.reconcile(snapshot.folders.flatMap { it.conditionIds }.toSet() + BackupWriteGate.retainedRuleIds) }
         Unit
     }
 }

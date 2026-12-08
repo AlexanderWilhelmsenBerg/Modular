@@ -71,7 +71,7 @@ import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED, BACKUP }
 
 @Composable
 internal fun ModularApp(
@@ -109,6 +109,8 @@ internal fun ModularApp(
     coreFeaturesContent: @Composable (() -> Unit) -> Unit = {},
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
+    backupContent: @Composable (() -> Unit) -> Unit = {},
+    onBackupBack: () -> Boolean = { false },
     corePackageName: String = "io.github.alexanderwilhelmsenberg.modular",
     initialPage: SettingsPage = SettingsPage.ROOT,
     pageRequest: Int = 0,
@@ -123,6 +125,7 @@ internal fun ModularApp(
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
             SettingsPage.HOME_GRID -> SettingsPage.HOME
             SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
+            SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
         }
     }
@@ -276,8 +279,15 @@ internal fun ModularApp(
                 SettingsPage.UPDATES -> {
                     item(key = "updates") { UpdateSettings(updateState, onCheckUpdates, onInstallUpdate) }
                 }
+                SettingsPage.BACKUP -> {
+                    item(key = "backup-settings") { backupContent { currentPage = SettingsPage.PRODUCTIVITY } }
+                }
                 SettingsPage.ADVANCED -> {
                     item(key = "launcher-label") { SettingsSectionLabel("Launcher") }
+                    item(key = "open-backup") {
+                        SettingsRow("Backup & restore", "Save or restore your launcher setup", SettingsIcon.UPDATES,
+                            Modifier.testTag("settings-open-backup"), onClick = { currentPage = SettingsPage.BACKUP })
+                    }
                     item(key = "launcher-role") {
                         SettingsRow(
                             title = "Default launcher",
@@ -346,6 +356,7 @@ private val SettingsPage.title: String
         SettingsPage.ADDONS -> "Add-ons"
         SettingsPage.UPDATES -> "Updates"
         SettingsPage.ADVANCED -> "Advanced"
+        SettingsPage.BACKUP -> "Backup & restore"
     }
 
 @Composable

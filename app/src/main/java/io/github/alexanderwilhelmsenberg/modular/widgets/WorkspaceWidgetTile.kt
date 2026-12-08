@@ -54,8 +54,14 @@ fun WorkspaceWidgetTile(
         if (info == null) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Widget unavailable", style = MaterialTheme.typography.titleMedium)
-                    Text("Its app may have been removed or updated. Remove it, then add it again if available.")
+                    if (widget.restoreProfileSerial != null) {
+                        Text("Reconnect widget", style = MaterialTheme.typography.titleMedium)
+                        Text(widget.provider.substringBefore('/'))
+                        TextButton(onClick = { controller.reconnectWidget(widget) }) { Text("Set up widget") }
+                    } else {
+                        Text("Widget unavailable", style = MaterialTheme.typography.titleMedium)
+                        Text("Its app may have been removed or updated. Remove it, then add it again if available.")
+                    }
                     TextButton(onClick = { controller.removeWidget(widget.appWidgetId) }) { Text("Remove widget") }
                 }
             }

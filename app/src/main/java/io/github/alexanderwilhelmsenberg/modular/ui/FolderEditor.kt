@@ -287,6 +287,9 @@ fun FolderEditor(
                     if (choices.size > 80) Text("Refine your search to see more apps.",
                         style = MaterialTheme.typography.bodySmall)
                 }
+                if (draft.rulesNeedReconnect && conditions.isEmpty()) {
+                    Text("Reconnect this folder’s rules to restore smart visibility.")
+                }
                 smartSettings(draft, conditions, { draft = it }, { conditions = it })
                 if (invalidSmart) Text("Add at least one enabled condition before using Smart visibility.",
                     color = MaterialTheme.colorScheme.error)

@@ -1,5 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
+import android.os.Process
+import android.os.UserManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -35,10 +37,10 @@ class LauncherSearchIntegrationTest {
     @Test fun longPressOffersAndPinsTheAndroidDeclaredShortcut() {
         waitFor("home-search-field")
         rule.onNodeWithTag("home-search-field").performClick().performTextInput("Visibility fixture")
-        rule.waitUntil(15_000) {
-            rule.onAllNodesWithText("Visibility fixture").fetchSemanticsNodes().isNotEmpty()
-        }
-        rule.onNodeWithText("Visibility fixture").performSemanticsAction(SemanticsActions.OnLongClick)
+        val profile = rule.activity.getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
+        val tag = "app-row:$profile:io.github.alexanderwilhelmsenberg.modular.testlauncher/android.app.Activity"
+        waitFor(tag)
+        rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnLongClick)
         waitFor("app-action:shortcuts")
         rule.onNodeWithTag("app-action:shortcuts").performClick()
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Fixture shortcut").fetchSemanticsNodes().isNotEmpty() }
@@ -70,7 +72,6 @@ class LauncherSearchIntegrationTest {
         rule.onNodeWithTag("settings-back").performClick()
 
         waitFor("home-search-field")
-        rule.onNodeWithTag("home-search-field").performClick().performTextInput("Search sample")
         try {
             rule.waitUntil(15_000) {
                 rule.onAllNodesWithText("Search sample dashboard").fetchSemanticsNodes().isNotEmpty()

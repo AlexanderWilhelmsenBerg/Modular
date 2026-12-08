@@ -815,7 +815,8 @@ internal fun OrganizationHomeScreen(
                 }
             }
             BackHandler(enabled = editingSearch) {
-                if (searchVisible) dismissSearch() else { keyboard?.hide(); focusManager.clearFocus() }
+                keyboard?.hide()
+                focusManager.clearFocus()
             }
             if (searchVisible) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)
@@ -895,7 +896,11 @@ internal fun OrganizationHomeScreen(
                                 else -> false
                             }
                         },
-                        onOpenSettings = { dismissSearch(); onOpenSettings() },
+                        onOpenSettings = {
+                            keyboard?.hide()
+                            focusManager.clearFocus()
+                            onOpenSettings()
+                        },
                         wallpaperMode = wallpaperMode,
                     )
                 }

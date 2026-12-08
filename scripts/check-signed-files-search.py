@@ -74,7 +74,19 @@ try:
     shell("cmd", "package", "set-home-activity", core + "/" + base + ".MainActivity")
     shell("am", "force-stop", "com.google.android.apps.nexuslauncher")
     launcher()
-    tap(seek("Settings", timeout=40, description=True))
+    shell("input", "keyevent", "KEYCODE_HOME")
+    for attempt in range(3):
+        root = tree()
+        gears = [node for node in root.iter("node") if node.get("content-desc") == "Settings"
+                 and node.get("package") == core]
+        if gears:
+            tap(max(gears, key=lambda node: int(re.findall(r"\d+", node.get("bounds", ""))[-2])))
+        try:
+            seek("Modular settings", timeout=6)
+            break
+        except AssertionError:
+            if attempt == 2:
+                raise
     tap(seek("Search", scroll=True))
     tap(seek("Modular Files", scroll=True, timeout=45))
     shell("input", "keyevent", "KEYCODE_BACK")

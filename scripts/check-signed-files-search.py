@@ -80,7 +80,7 @@ try:
     shell("input", "keyevent", "KEYCODE_BACK")
     shell("input", "keyevent", "KEYCODE_BACK")
     tap(seek("Search apps", timeout=30, description=True))
-    type_text("Search Downloads")
+    type_text("Downloads")
     tap(seek("Search Downloads", timeout=35))
     tap(seek("Search apps", description=True))
     type_text("Phase2-Nav")

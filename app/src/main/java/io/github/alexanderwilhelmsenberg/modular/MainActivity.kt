@@ -456,8 +456,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val enabledSearchSources = searchSources.filter { it.grantKey in searchGrants }
-                    val searchActions by produceState(emptyList<ProviderSearchAction>(), enabledSearchSources, providerSearch) {
+                    val searching = !settingsVisible && homeSearchQuery.isNotBlank()
+                    val searchActions by produceState(emptyList<ProviderSearchAction>(), enabledSearchSources, searching) {
                         value = emptyList()
+                        if (!searching) return@produceState
                         for (source in enabledSearchSources) {
                             value = value + providerSearch.list(source).orEmpty()
                         }

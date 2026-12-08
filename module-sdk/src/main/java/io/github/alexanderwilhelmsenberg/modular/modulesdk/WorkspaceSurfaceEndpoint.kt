@@ -11,8 +11,10 @@ import android.view.SurfaceControlViewHost
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
@@ -100,10 +102,24 @@ class WorkspaceSurfaceScope internal constructor(
             type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
             this.token = token
         }
-        dialogs.removeAll { reference ->
-            val existing = reference.get()
-            existing == null || existing === dialog
+        dialogs.removeAll { it.get() == null }
+        if (dialogs.none { it.get() === dialog }) {
+            val callback = requireNotNull(window.callback)
+            window.callback = object : Window.Callback by callback {
+                override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                    if (callback.dispatchKeyEvent(event)) return true
+                    if (event.keyCode != KeyEvent.KEYCODE_BACK || event.action != KeyEvent.ACTION_UP ||
+                        event.isCanceled || !dialog.isShowing
+                    ) return false
+                    cancelFromBack(dialog)
+                    return true
+                }
+            }
+            dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) { cancelFromBack(dialog) }
         }
+        dialogs.removeAll { it.get() === dialog }
         dialogs += WeakReference(dialog)
         return dialog
     }
@@ -114,9 +130,13 @@ class WorkspaceSurfaceScope internal constructor(
         } ?: return false
         // Core forwards a completed Back action over Binder. On newer Android versions,
         // synthetic Back key events do not invoke the dialog's predictive Back callback.
-        @Suppress("DEPRECATION")
-        dialog.onBackPressed()
+        cancelFromBack(dialog)
         return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun cancelFromBack(dialog: Dialog) {
+        if (dialog.isShowing) dialog.onBackPressed()
     }
 
     internal fun updateHost(spec: WorkspaceSurfaceHostSpec) { if (!closed.get()) hostFlow.value = spec }

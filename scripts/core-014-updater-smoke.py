@@ -54,8 +54,10 @@ def version(package):
     return int(match[1]) if match else None
 
 def launcher():
-    shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
-          "-n", core + "/" + base + ".MainActivity")
+    activity = core + "/" + base + ".MainActivity"
+    print(shell("am", "start", "-W", "-a", "android.intent.action.MAIN", "-c",
+                "android.intent.category.LAUNCHER", "-n", activity).strip(), flush=True)
+
 
 try:
     print(adb("install", "core.apk"), flush=True)
@@ -77,8 +79,22 @@ try:
     while version(core) != 5 and time.monotonic() < deadline:
         time.sleep(.8)
     assert version(core) == 5
-    launcher()
-    tap(seek("Settings"))
+    print(f"{variant}: Settings offered and installed the signed Core APK (versionCode 5)", flush=True)
+
+    # Android's package installer finishes its own activity after swapping Core.
+    # Wait for it to settle and reopen the launcher the way a user can from its app icon.
+    time.sleep(3)
+    print("Resolved HOME:", shell("cmd", "package", "resolve-activity", "--brief",
+                                   "-a", "android.intent.action.MAIN", "-c",
+                                   "android.intent.category.HOME").strip(), flush=True)
+    for attempt in range(3):
+        launcher()
+        try:
+            tap(seek("Settings", timeout=8))
+            break
+        except AssertionError:
+            if attempt == 2:
+                raise
     tap(seek("Updates", scroll=True))
     seek("You’re up to date.", timeout=45)
     shell("input", "keyevent", "KEYCODE_BACK")
@@ -87,5 +103,6 @@ try:
     print(f"{variant}: Settings badge, 0.1.4 installation, and Backup & restore entry passed", flush=True)
 except Exception:
     print("Foreground:", shell("dumpsys", "activity", "activities").split("topResumedActivity=")[-1][:240], flush=True)
-    print(ElementTree.tostring(tree(), encoding="unicode")[:12000], flush=True)
+    print(adb("logcat", "-d", "-b", "crash", "-t", "100", check=False), flush=True)
+    print(ElementTree.tostring(tree(), encoding="unicode")[:4000], flush=True)
     raise

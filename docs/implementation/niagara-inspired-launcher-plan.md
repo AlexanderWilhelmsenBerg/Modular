@@ -21,6 +21,8 @@ The released baseline includes the native workspace surfaces and signed updater.
 
 ## Phase 0 · Reference, regression baseline, and release boundaries
 
+[Phase 0 baseline and evidence](niagara-phase-0-baseline.md)
+
 | Slice | Work and exit check |
 | --- | --- |
 | **0.1 · Interaction reference** | Specify the original Modular visual variants of Home glance rows, search results, app/folder sheets, and settings. Capture before states for default Home, All apps, and an installed dashboard on phone and large window, with Light/Dark/AMOLED. Define touch, keyboard, TalkBack, motion, and inset checks alongside each variant. |

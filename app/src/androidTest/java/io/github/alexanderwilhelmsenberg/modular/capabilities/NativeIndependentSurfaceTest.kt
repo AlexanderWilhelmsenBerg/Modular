@@ -91,7 +91,7 @@ class NativeIndependentSurfaceTest {
             captureProof("v1.png")
             assertTrue("v2 control must not be shipped in v1",
                 device.findObject(By.desc("New v2 native control")) == null)
-            requireNotNull(device.findObject(By.desc("Tap native control"))).click()
+            tapNative("Tap native control")
             nativeVisible("Surface taps: 1")
             val input = requireNotNull(device.findObject(By.desc("Module text input")))
             input.click()
@@ -105,14 +105,14 @@ class NativeIndependentSurfaceTest {
             nativeVisible("Module text echo: a")
             input.text = "native edit works"
             nativeVisible("Module text echo: native edit works")
-            requireNotNull(device.findObject(By.desc("Finish module input"))).click()
+            tapNative("Finish module input")
             rule.waitUntil(5_000) {
                 rule.runOnIdle {
                     ViewCompat.getRootWindowInsets(rule.activity.window.decorView)
                         ?.isVisible(WindowInsetsCompat.Type.ime()) != true
                 }
             }
-            requireNotNull(device.findObject(By.desc("Open native detail"))).click()
+            tapNative("Open native detail")
             nativeVisible("Independent detail v1")
             device.pressBack()
             nativeVisible("Independent surface v1")
@@ -130,9 +130,9 @@ class NativeIndependentSurfaceTest {
             // Activity recreation is a Core process rebind, not a Core package update.
             rule.activityRule.scenario.recreate()
             nativeVisible("Independent surface v2")
-            requireNotNull(device.findObject(By.desc("Tap native control"))).click()
+            tapNative("Tap native control")
             nativeVisible("Surface taps: 1")
-            requireNotNull(device.findObject(By.desc("New v2 native control"))).click()
+            tapNative("New v2 native control")
             rule.waitUntil(10_000) { device.hasObject(By.text("New v2 native dialog")) }
             assertTrue("Native v2 dialog did not open", device.hasObject(By.text("New v2 native dialog")))
             device.pressBack()
@@ -140,7 +140,7 @@ class NativeIndependentSurfaceTest {
             assertTrue("Native v2 dialog did not dismiss on Back",
                 !device.hasObject(By.text("New v2 native dialog")))
             nativeVisible("Independent surface v2")
-            requireNotNull(device.findObject(By.desc("New v2 native control"))).click()
+            tapNative("New v2 native control")
             rule.waitUntil(10_000) { device.hasObject(By.text("New v2 native dialog")) }
             requireNotNull(device.findObject(By.text("Confirm"))).click()
             nativeVisible("New v2 control pressed")
@@ -156,7 +156,7 @@ class NativeIndependentSurfaceTest {
             val proofFile = File(requireNotNull(context.getExternalFilesDir("surface-proof")), "core-unchanged.json")
             proofFile.writeText(proof.toString(2))
             shell("cp ${proofFile.absolutePath} /sdcard/Pictures/ModularNativeSurfaces/core-unchanged.json")
-            requireNotNull(device.findObject(By.desc("Go to Apps from module"))).click()
+            tapNative("Go to Apps from module")
             rule.waitUntil(15_000) {
                 rule.onAllNodesWithTag("workspace-home-action").fetchSemanticsNodes().isNotEmpty()
             }
@@ -196,9 +196,9 @@ class NativeIndependentSurfaceTest {
         captureProof("v1-fallback.png")
         assertTrue("v2 control must not be shipped in v1",
             device.findObject(By.desc("New v2 native control")) == null)
-        requireNotNull(device.findObject(By.desc("Tap native control"))).click()
+        tapNative("Tap native control")
         activityVisible("Surface taps: 1")
-        requireNotNull(device.findObject(By.desc("Open native detail"))).click()
+        tapNative("Open native detail")
         activityVisible("Independent detail v1")
         device.pressBack()
         activityVisible("Independent surface v1")
@@ -213,14 +213,14 @@ class NativeIndependentSurfaceTest {
         rule.activityRule.scenario.recreate()
         openFallback()
         activityVisible("Independent surface v2")
-        requireNotNull(device.findObject(By.desc("New v2 native control"))).click()
+        tapNative("New v2 native control")
         assertTrue("Standalone v2 dialog did not open",
             device.wait(Until.hasObject(By.text("New v2 native dialog")), 10_000))
         device.pressBack()
         assertTrue("Standalone v2 dialog did not dismiss on Back",
             device.wait(Until.gone(By.text("New v2 native dialog")), 10_000))
         activityVisible("Independent surface v2")
-        requireNotNull(device.findObject(By.desc("New v2 native control"))).click()
+        tapNative("New v2 native control")
         assertTrue("Standalone v2 dialog did not reopen",
             device.wait(Until.hasObject(By.text("New v2 native dialog")), 10_000))
         requireNotNull(device.findObject(By.text("Confirm"))).click()
@@ -256,6 +256,11 @@ class NativeIndependentSurfaceTest {
     private fun nativeVisible(description: String) {
         rule.waitUntil(20_000) { device.hasObject(By.desc(description)) }
         assertTrue("Remote native control missing: $description", device.hasObject(By.desc(description)))
+    }
+
+    private fun tapNative(description: String) {
+        val target = device.wait(Until.findObject(By.desc(description)), 20_000)
+        requireNotNull(target) { "Remote native control missing: $description" }.click()
     }
 
     private fun swipePage(left: Boolean) {

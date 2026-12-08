@@ -67,14 +67,14 @@ class BackupRestoreIntegrationTest {
             arrayOf("Modular-backup-%"), null)).use { rows ->
             buildSet { while (rows.moveToNext()) add(rows.getLong(0)) }
         }
-        val earlierBackups = publishedBackups()
         val legacyPackage = "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant"
         val legacyComponent = "${legacyPackage}.debug/$legacyPackage.DashboardService"
         val legacyPage = ModuleHomePage(legacyComponent, "modular.home-assistant", "Home Assistant")
         val document = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "modular-backup-test-$id.json")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "picker-backup-test-$id.json")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
         }))
+        val earlierBackups = publishedBackups()
         try {
             backup.initialize()
             appearance.replaceBackupAppearance(BackupAppearance(BackupTheme.AMOLED))
@@ -103,12 +103,14 @@ class BackupRestoreIntegrationTest {
 
             val oldLayout = organization.currentSnapshot()
             organization.update(OrganizationBatch(listOf(OrganizationEdit.DeleteFolder("media"),
-                OrganizationEdit.SetWidgets(emptyList())), oldLayout.revision)).getOrThrow()
+                OrganizationEdit.SetWidgets(emptyList()), OrganizationEdit.RemoveModulePage(legacyComponent)),
+                oldLayout.revision)).getOrThrow()
             appearance.replaceBackupAppearance(BackupAppearance(BackupTheme.DARK))
             backup.open(downloaded)
             backup.idle()
             assertNotNull(backup.state.value.preview)
             assertTrue(organization.currentSnapshot().folders.isEmpty())
+            assertTrue(organization.currentSnapshot().modulePages.isEmpty())
             backup.restore()
             backup.idle()
             val restored = organization.currentSnapshot()

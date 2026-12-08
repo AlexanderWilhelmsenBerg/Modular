@@ -72,10 +72,10 @@ jobs:
             adb shell uiautomator dump /sdcard/contacts.xml
             adb shell cat /sdcard/contacts.xml | grep -F 'Contact access is enabled.'
             adb uninstall io.github.alexanderwilhelmsenberg.modular.contacts
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.LauncherSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.backup.BackupRestoreIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > phase2-device.log
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.LauncherSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#focusedSearchBackKeepsHomeVisibleAndPreservesQuery,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#searchQuerySurvivesSettingsAndActivityRecreation,io.github.alexanderwilhelmsenberg.modular.backup.BackupRestoreIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > phase2-device.log
             cat phase2-device.log
             adb logcat -d -s LauncherSearch:D LauncherSearchTest:D
-            grep -Eq '^OK \(4 tests\)' phase2-device.log
+            grep -Eq '^OK \(6 tests\)' phase2-device.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

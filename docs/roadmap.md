@@ -201,6 +201,17 @@ Only after the security/capability model is proven:
 
 Terminal is not the Python scripting architecture and must not become a shortcut around capability grants.
 
+## Launcher experience workstream
+
+The [feature specification](product/niagara-inspired-launcher.md) and
+[implementation slices](implementation/niagara-inspired-launcher-plan.md) define
+the sequence for this workstream. Establish the released navigation baseline,
+then deliver backup and restore, search and shortcuts, widget stacks and glance
+blocks, notifications and media, and theme and reachability controls. Usage
+reminders and double-tap sleep depend on Android feasibility checks. Shared
+Core interfaces let compatible add-ons ship independently in the debug and
+release update channels.
+
 ## Later candidates
 
 - icon/theme modules;

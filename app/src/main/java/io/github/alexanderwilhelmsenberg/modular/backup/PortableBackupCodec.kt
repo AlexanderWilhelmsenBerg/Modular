@@ -128,7 +128,7 @@ internal object PortableBackupCodec {
 
     private fun BackupPopupItem.valid(): Boolean = when (this) {
         is BackupPopupItem.App -> true
-        is BackupPopupItem.Shortcut -> validText(id, 256) && validText(label, 160)
+        is BackupPopupItem.Shortcut -> id.length in 1..256 && id.none(Char::isISOControl) && validText(label, 160)
     }
 
     private fun BackupHome.valid(): Boolean =

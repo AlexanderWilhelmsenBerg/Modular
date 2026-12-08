@@ -2,7 +2,8 @@ package io.github.alexanderwilhelmsenberg.modular.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -22,6 +23,7 @@ import io.github.alexanderwilhelmsenberg.modular.R
 import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LauncherSearchResults(
     results: List<LauncherSearchResult>,
@@ -29,6 +31,7 @@ internal fun LauncherSearchResults(
     onSelect: (LauncherSearchResult) -> Unit,
     modifier: Modifier = Modifier,
     emptyLabel: String = "No results",
+    onAppActions: (io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp) -> Unit = {},
 ) {
     val list = rememberLazyListState()
     LaunchedEffect(selection, results) {
@@ -47,7 +50,11 @@ internal fun LauncherSearchResults(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp)
                     .then(if (index == selection && selection > 0)
                         Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
-                    .clickable { onSelect(result) }.testTag("search-result:${result.key}")
+                    .combinedClickable(onClick = { onSelect(result) },
+                        onLongClick = if (result is LauncherSearchResult.App) ({ onAppActions(result.app) }) else null,
+                        onLongClickLabel = "App actions")
+                    .testTag(if (result is LauncherSearchResult.App) "app-row:${result.app.key.stableId}"
+                        else "search-result:${result.key}")
                     .padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

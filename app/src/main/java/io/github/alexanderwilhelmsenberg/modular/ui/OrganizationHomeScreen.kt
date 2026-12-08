@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.alexanderwilhelmsenberg.modular.R
@@ -294,6 +295,7 @@ internal fun OrganizationHomeScreen(
     val visibleFolderIds = remember(projection) {
         (projection.appListFolders + projection.mostUsedFolders).mapTo(HashSet()) { it.definition.id }
     }
+    var searchAppAction by remember { mutableStateOf<LaunchableApp?>(null) }
     var showAppPopup by remember { mutableStateOf<PopupOwner.App?>(null) }
     var editPopup by remember { mutableStateOf<PopupOwner?>(null) }
     var shortcutApp by remember { mutableStateOf<LaunchableApp?>(null) }
@@ -339,7 +341,7 @@ internal fun OrganizationHomeScreen(
     LaunchedEffect(sorter?.active) { if (sorter != null && !sorter.active) onExitSorter() }
     LaunchedEffect(homeResetToken) {
         openFolderId = null; editingFolderId = null; organizeApp = null; folderAction = null
-        showAppPopup = null; editPopup = null; shortcutApp = null; providerScope = null
+        showAppPopup = null; editPopup = null; shortcutApp = null; providerScope = null; searchAppAction = null
         if (workspaceMode && homeResetToken != observedWorkspaceResetToken) {
             editingWidgetGrid = false
             railJump = null
@@ -393,6 +395,7 @@ internal fun OrganizationHomeScreen(
             "verticalProgress=${vertical.progress} pagerScrolling=$pagerScrolling " +
             "drawerPagerScrolling=$drawerPagerScrolling pageScrolling=$pageScrolling pointerActive=$pointerActive")
     }
+    val hiddenSearchSemantics = if (searchVisible) Modifier.clearAndSetSemantics {} else Modifier
     CompositionLocalProvider(LocalPopupAccess provides popupAccess) {
     Box(Modifier.fillMaxSize().focusRequester(neutralFocusRequester)
         .focusable(enabled = pageName == "home").clipToBounds()
@@ -430,7 +433,8 @@ internal fun OrganizationHomeScreen(
             gesturesEnabled = pagerGesturesEnabled,
             homeResetToken = homeResetToken, initialPageId = initialPage,
             requestedPage = requestedPage, pageRequestSerial = pageRequestSerial,
-            modifier = Modifier.offset { IntOffset(0, if (workspaceMode && workspacePage) (-vertical.progress * viewportHeight).roundToInt() else 0) },
+            modifier = Modifier.offset { IntOffset(0, if (workspaceMode && workspacePage) (-vertical.progress * viewportHeight).roundToInt() else 0) }
+                .then(hiddenSearchSemantics),
             onScrollingChange = { pagerScrolling = it },
             onPageChanged = {
                 val nextPageName = when (it) {
@@ -590,7 +594,7 @@ internal fun OrganizationHomeScreen(
         if (workspaceMode && workspacePage && sorter == null) {
             Box(Modifier.fillMaxSize().clipToBounds()
                 .offset { IntOffset(0, ((1f - vertical.progress) * viewportHeight).roundToInt()) }
-                .testTag("workspace-all-apps")) {
+                .testTag("workspace-all-apps").then(hiddenSearchSemantics)) {
                 LauncherPages(
                     snapshot = snapshot,
                     pageSequence = snapshot.drawerSurfacePages(),
@@ -808,7 +812,8 @@ internal fun OrganizationHomeScreen(
                 if (searchVisible) dismissSearch() else { keyboard?.hide(); focusManager.clearFocus() }
             }
             if (searchVisible) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)) {
+                .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }) {
                 if (scoped != null) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(scoped.row.title, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1)
@@ -823,6 +828,10 @@ internal fun OrganizationHomeScreen(
                         providerFailed -> "Could not search this add-on. Try again."
                         scopedResults == null -> "Enter a query and tap Search."
                         else -> "No results"
+                    }, onAppActions = { app ->
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                        searchAppAction = app
                     })
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding()
@@ -923,6 +932,12 @@ internal fun OrganizationHomeScreen(
                     .onFailure { error = it.message ?: "Could not remove app from folder" }
             } }
         }) }
+    searchAppAction?.let { app ->
+        AppActionsSheet(app, rememberAppIcon(app), app.key in pinnedAppKeys,
+            onDismiss = { searchAppAction = null }, onPinApp = onPinApp, onAppInfo = onAppInfo,
+            onUninstallApp = onUninstallApp, onRenameApp = onRenameApp, onHideApp = onHideApp,
+            onOrganizeApp = { organizeApp = it })
+    }
     if (shortcuts != null) {
         fun title(owner: PopupOwner): String = when (owner) {
             is PopupOwner.App -> eligibleByKey[owner.key]?.label ?: owner.key.packageName

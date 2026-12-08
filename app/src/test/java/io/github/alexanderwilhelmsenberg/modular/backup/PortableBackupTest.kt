@@ -57,6 +57,16 @@ class PortableBackupTest {
         assertEquals(emptyList<BackupWidget>(), backup.widgets)
     }
 
+    @Test fun portablePopupsAndQuickActionUseProfileReferences() {
+        val shortcut = BackupPopupItem.Shortcut(workCalculator, "share-document", "Share document")
+        val popup = BackupPopup(BackupPopupOwner.App(calculator), listOf(shortcut))
+        val file = layout.copy(popups = listOf(popup), quickAction = BackupQuickAction.Item(shortcut))
+        val encoded = PortableBackupCodec.encode(file)
+        assertEquals(file, PortableBackupCodec.decode(encoded))
+        assertFalse(encoded.decodeToString().contains("profileSerial"))
+        assertThrows(IllegalArgumentException::class.java) { PortableBackupCodec.encode(file.copy(version = 1)) }
+    }
+
     @Test fun legacyAddonPlacementKeepsItsLongComponentId() {
         val namespace = "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant"
         val component = BackupComponent("$namespace.debug", "$namespace.DashboardService")

@@ -208,7 +208,7 @@ internal fun ModularApp(
                             trailing = { if (count > 0) Badge { Text(count.toString()) } })
                     }
                     item(key = "open-search") {
-                        SettingsRow("Search", "Choose where Modular searches", SettingsIcon.APPS,
+                        SettingsRow("Search", "Choose where Modular searches", SettingsIcon.APPS, Modifier.testTag("settings-open-search"),
                             onClick = { currentPage = SettingsPage.SEARCH })
                     }
                     item(key = "open-advanced") {

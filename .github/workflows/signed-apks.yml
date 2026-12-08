@@ -1,94 +1,59 @@
-name: Signed APKs
+name: Publish the Modular backup preview
 
 on:
   workflow_dispatch:
     inputs:
-      include_reference_addons:
-        description: Build legacy/reference add-on APKs for SDK testing
-        type: boolean
-        required: false
-        default: false
+      signed_run:
+        description: Successful Core-only Signed APKs run
+        required: true
+        type: string
+      source_sha:
+        description: Git commit verified by the signed run
+        required: true
+        type: string
 
 permissions:
-  contents: read
+  actions: read
+  contents: write
 
 jobs:
-  signed-apks:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.6.0"
-      - name: Restore private signing keystore
+      - name: Validate the source run
         env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_BASE64: ${{ secrets.MODULAR_KEYSTORE_BASE64 }}
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_RUN: ${{ inputs.signed_run }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
-          python3 - <<'PY'
-          import base64, os
-          from pathlib import Path
-          value = os.environ.get("MODULAR_KEYSTORE_BASE64", "").strip()
-          if not value:
-              raise SystemExit("Add MODULAR_KEYSTORE_BASE64 and MODULAR_KEYSTORE_PASSWORD to repository Actions secrets.")
-          data = base64.b64decode(value, validate=True)
-          path = Path(os.environ["MODULAR_KEYSTORE_PATH"])
-          path.touch(mode=0o600, exist_ok=False)
-          path.write_bytes(data)
-          PY
-      - name: Build persistent Core and Files debug and release APKs
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-        run: |
-          python3 scripts/verify-keystore.py --expected-certificates docs/signing-certificates.json
-          gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache
-      - name: Build legacy/reference add-on APKs for SDK testing
-        if: ${{ inputs.include_reference_addons }}
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-        run: gradle :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache
-      - name: Verify Core signatures and variant identities
-        if: ${{ !inputs.include_reference_addons }}
-        run: python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files
-      - name: Verify Core and reference add-on signatures and variant identities
-        if: ${{ inputs.include_reference_addons }}
-        run: python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --include-files
-      - name: Upload signed Core APKs
-        uses: actions/upload-artifact@v4
+          [[ "$SIGNED_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName |
+            jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .headSha == $sha and .workflowName == "Signed APKs"'
+      - name: Download signed Core APKs
+        uses: actions/download-artifact@v4
         with:
           name: modular-signed-apks
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-      - name: Upload signed Files APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-files-signed-apks
-          path: |
-            addon-files/build/outputs/apk/debug/addon-files-debug.apk
-            addon-files/build/outputs/apk/release/addon-files-release.apk
-          if-no-files-found: error
-      - name: Upload legacy/reference add-on APKs
-        if: ${{ inputs.include_reference_addons }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: modular-reference-addons
-          path: |
-            reference-sort-alphabetical/build/outputs/apk/debug/reference-sort-alphabetical-debug.apk
-            reference-sort-alphabetical/build/outputs/apk/release/reference-sort-alphabetical-release.apk
-            addon-most-used/build/outputs/apk/debug/addon-most-used-debug.apk
-            addon-most-used/build/outputs/apk/release/addon-most-used-release.apk
-          if-no-files-found: error
-      - name: Remove private signing material
-        if: always()
+          path: signed-core
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.signed_run }}
+      - name: Publish individual APKs to a GitHub prerelease
         env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-        run: rm -f -- "$MODULAR_KEYSTORE_PATH"
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          debug_apk=$(find signed-core -name 'app-debug.apk' -type f)
+          release_apk=$(find signed-core -name 'app-release.apk' -type f)
+          test -s "$debug_apk"
+          test -s "$release_apk"
+          cat > preview-notes.md <<'NOTES'
+          Test build for portable Backup & restore in Modular Core 0.1.4.
+
+          Install the variant that matches your existing Modular Core app. Open **Settings → Advanced → Backup & restore** to create a file and review or restore it. The Finish setup list guides widget and rule reconnection.
+
+          The preview is available through the APKs below. The stable in-app update channel continues to use the current public update catalog.
+          NOTES
+          gh release create modular-backup-preview-0.1.4 --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title "Modular Core 0.1.4 Backup Preview" --notes-file preview-notes.md \
+            "$debug_apk" "$release_apk"

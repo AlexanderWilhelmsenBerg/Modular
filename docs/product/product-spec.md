@@ -21,6 +21,8 @@ the feature branch with [acceptance tracking](../implementation/category-validat
 
 This document captures the product intent established before implementation. Items marked **Open** are deliberately unresolved rather than guessed.
 
+The planned [Niagara-inspired launcher features](niagara-inspired-launcher.md) build on the released Home workspace and add-on surfaces. The [implementation plan](../implementation/niagara-inspired-launcher-plan.md) starts with portable backup and restore, then adds broader search and shortcuts, widget stacks, optional Home information and notifications, and appearance and reachability controls.
+
 ## 1. Product vision
 
 Modular is a complete, minimal Android launcher. Installing the Core APK provides a usable Home screen with an alphabetical app list and app launching. Add-ons provide optional helper functions, integrations, and enhancements.

@@ -165,14 +165,14 @@ class MainActivity : ComponentActivity() {
     private val updates by lazy { UpdateController(UpdateRepository(applicationContext), lifecycleScope) }
 
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        setContactsSearchEnabled(granted)
+        saveContactsSearchPreference(granted)
         if (!granted) {
             Toast.makeText(this, "Allow Contacts access in Android app settings to include them in search.",
                 Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun setContactsSearchEnabled(enabled: Boolean) {
+    private fun saveContactsSearchPreference(enabled: Boolean) {
         searchPreferences.edit().putBoolean(SEARCH_CONTACTS_PREFERENCE, enabled).apply()
         contactsSearchEnabled = enabled
     }
@@ -769,8 +769,8 @@ class MainActivity : ComponentActivity() {
                                     contactsEnabled = contactsSearchEnabled,
                                     toggleContacts = {
                                         when {
-                                            contactsSearchEnabled -> setContactsSearchEnabled(false)
-                                            contactsSearch.hasPermission() -> setContactsSearchEnabled(true)
+                                            contactsSearchEnabled -> saveContactsSearchPreference(false)
+                                            contactsSearch.hasPermission() -> saveContactsSearchPreference(true)
                                             else -> contactsPermission.launch(Manifest.permission.READ_CONTACTS)
                                         }
                                     },

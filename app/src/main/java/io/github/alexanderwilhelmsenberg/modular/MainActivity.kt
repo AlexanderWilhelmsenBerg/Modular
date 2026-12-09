@@ -1,5 +1,6 @@
 package io.github.alexanderwilhelmsenberg.modular
 
+import android.Manifest
 import android.os.Bundle
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -58,6 +59,7 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.ModularTheme
 import io.github.alexanderwilhelmsenberg.modular.capabilities.AppSortClient
 import io.github.alexanderwilhelmsenberg.modular.home.HomeSortController
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppRepository
+import io.github.alexanderwilhelmsenberg.modular.apps.AndroidContactSearch
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidLauncherShortcuts
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
@@ -116,6 +118,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
+private const val LEGACY_CONTACTS_PACKAGE = "io.github.alexanderwilhelmsenberg.modular.contacts"
+private const val SEARCH_CONTACTS_PREFERENCE = "contacts"
+
 class MainActivity : ComponentActivity() {
     private lateinit var homeRoleController: HomeRoleController
     private lateinit var moduleRegistry: ModuleRegistry
@@ -148,6 +153,8 @@ class MainActivity : ComponentActivity() {
     private var homeSearchQuery by mutableStateOf("")
     private var searchSettingsPage by mutableStateOf<SettingsPage?>(null)
     private val searchPreferences by lazy { getSharedPreferences("launcher_search", MODE_PRIVATE) }
+    private val contactsSearch by lazy { AndroidContactSearch(this) }
+    private var contactsSearchEnabled by mutableStateOf(false)
     private var homeIntentGeneration by mutableStateOf(0)
 
     private var settingsVisible by mutableStateOf(false)
@@ -156,6 +163,19 @@ class MainActivity : ComponentActivity() {
     private var pendingUninstallPackage: String? = null
     private var pendingUpdate: UpdateProduct? = null
     private val updates by lazy { UpdateController(UpdateRepository(applicationContext), lifecycleScope) }
+
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        setContactsSearchEnabled(granted)
+        if (!granted) {
+            Toast.makeText(this, "Allow Contacts access in Android app settings to include them in search.",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun setContactsSearchEnabled(enabled: Boolean) {
+        searchPreferences.edit().putBoolean(SEARCH_CONTACTS_PREFERENCE, enabled).apply()
+        contactsSearchEnabled = enabled
+    }
 
     private val updateInstaller = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -432,14 +452,17 @@ class MainActivity : ComponentActivity() {
                         mutableStateOf(searchPreferences.getStringSet("providers", emptySet()).orEmpty().toSet())
                     }
                     val searchSources = remember(availableRoutes, activeContext, identityRevision) {
-                        availableRoutes.filter { it.capability == StandardCapabilities.LauncherSearch }.mapNotNull { route ->
-                            val component = route.component ?: return@mapNotNull null
-                            val identity = modulePageIdentityResolver.resolve(component.packageName).getOrNull()
-                                ?: return@mapNotNull null
-                            val instance = activeContext.resolvedBindings
-                                .firstOrNull { it.route == route }?.instance
-                            LauncherSearchSource(route, instance, identity.key)
-                        }.take(16)
+                        availableRoutes.asSequence()
+                            .filter { it.capability == StandardCapabilities.LauncherSearch }
+                            .mapNotNull { route ->
+                                val component = route.component ?: return@mapNotNull null
+                                if (component.packageName == LEGACY_CONTACTS_PACKAGE) return@mapNotNull null
+                                val identity = modulePageIdentityResolver.resolve(component.packageName).getOrNull()
+                                    ?: return@mapNotNull null
+                                val instance = activeContext.resolvedBindings
+                                    .firstOrNull { it.route == route }?.instance
+                                LauncherSearchSource(route, instance, identity.key)
+                            }.take(16).toList()
                     }
                     val providerSearch = remember {
                         LauncherSearchClient(capabilityRouter) { source ->
@@ -493,6 +516,7 @@ class MainActivity : ComponentActivity() {
                         // for each opted-in provider even when its Home page is off screen.
                         val searchComponents = if (searching && searchGrants.isNotEmpty()) modules.asSequence()
                             .filter { module -> module.enabled &&
+                                module.component.packageName != LEGACY_CONTACTS_PACKAGE &&
                                 StandardCapabilities.LauncherSearch.wireValue in module.descriptor?.providedCapabilities.orEmpty() }
                             .filter { module ->
                                 val instanceId = configuredSearch?.takeIf { it.providerId == module.moduleId }?.id.orEmpty()
@@ -670,6 +694,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } },
                                 searchScores = searchScores,
+                                contactsSearch = contactsSearch.takeIf { contactsSearchEnabled },
                                 searchProvider = providerSearch,
                                 searchSources = enabledSearchSources,
                                 searchActions = searchActions,
@@ -735,13 +760,26 @@ class MainActivity : ComponentActivity() {
                         ModularApp(
                             initialPage = if (backupState.needsRecovery) SettingsPage.BACKUP else settingsEntryPage,
                             searchContent = {
-                                SearchSourceSettings(searchWebEnabled, { enabled ->
-                                    searchPreferences.edit().putBoolean("web", enabled).apply()
-                                    searchWebEnabled = enabled
-                                }, trailingPopupAccess) { enabled ->
-                                    searchPreferences.edit().putBoolean("trailing_popup", enabled).apply()
-                                    trailingPopupAccess = enabled
-                                }
+                                SearchSourceSettings(
+                                    webEnabled = searchWebEnabled,
+                                    setWebEnabled = { enabled ->
+                                        searchPreferences.edit().putBoolean("web", enabled).apply()
+                                        searchWebEnabled = enabled
+                                    },
+                                    contactsEnabled = contactsSearchEnabled,
+                                    toggleContacts = {
+                                        when {
+                                            contactsSearchEnabled -> setContactsSearchEnabled(false)
+                                            contactsSearch.hasPermission() -> setContactsSearchEnabled(true)
+                                            else -> contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                                        }
+                                    },
+                                    trailingPopupAccess = trailingPopupAccess,
+                                    setTrailingPopupAccess = { enabled ->
+                                        searchPreferences.edit().putBoolean("trailing_popup", enabled).apply()
+                                        trailingPopupAccess = enabled
+                                    },
+                                )
                                 searchSources.forEach { source ->
                                     val enabled = source.grantKey in searchGrants
                                     io.github.alexanderwilhelmsenberg.modular.ui.ProviderSearchSetting(source, enabled) {
@@ -1112,6 +1150,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        contactsSearchEnabled = searchPreferences.getBoolean(SEARCH_CONTACTS_PREFERENCE, false) &&
+            contactsSearch.hasPermission()
         if (settingsVisible) updates.refresh()
         moduleIdentityRevision++
         if (::homeRoleController.isInitialized) {
@@ -1296,5 +1336,3 @@ class MainActivity : ComponentActivity() {
             ?.let(homeRoleLauncher::launch)
     }
 }
-
-

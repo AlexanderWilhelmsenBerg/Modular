@@ -83,6 +83,7 @@ internal fun OrganizationHomeScreen(
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
     searchScores: Map<AppKey, Double> = emptyMap(),
+    contactsSearch: AndroidContactSearch? = null,
     searchProvider: LauncherSearchClient? = null,
     searchSources: List<LauncherSearchSource> = emptyList(),
     searchActions: List<ProviderSearchAction> = emptyList(),
@@ -722,6 +723,18 @@ internal fun OrganizationHomeScreen(
                 LauncherSearchIndex(eligibleApps, folders)
             }
             val scoped = providerScope
+            val contactQuery = searchQuery.trim().takeIf {
+                contactsSearch != null && searchVisible && scoped == null && it.isNotEmpty() && !it.startsWith('=')
+            }
+            var contactMatches by remember(contactsSearch, contactQuery) {
+                mutableStateOf(emptyList<ContactSearchMatch>())
+            }
+            LaunchedEffect(contactsSearch, contactQuery) {
+                if (contactsSearch != null && contactQuery != null) {
+                    delay(160)
+                    contactMatches = contactsSearch.find(contactQuery)
+                }
+            }
             LaunchedEffect(scoped, searchSources) {
                 if (scoped == null) return@LaunchedEffect
                 if (scoped.source !in searchSources) {
@@ -745,7 +758,7 @@ internal fun OrganizationHomeScreen(
                 providerFailed = scopedResults == null
                 providerBusy = false
             }
-            val results = remember(searchIndex, searchQuery, searchScores, onWebSearch != null, scoped,
+            val results = remember(searchIndex, searchQuery, searchScores, contactMatches, onWebSearch != null, scoped,
                 scopedResults, searchActions, searchVisible, searchSources) {
                 when {
                     !searchVisible -> emptyList()
@@ -753,7 +766,7 @@ internal fun OrganizationHomeScreen(
                         .map(LauncherSearchResult::Provider)
                     else -> {
                         val needle = searchText(searchQuery)
-                        val local = searchIndex.find(searchQuery, searchScores, web = false)
+                        val local = searchIndex.find(searchQuery, searchScores, web = false, contacts = contactMatches)
                         val commands = searchActions.filter {
                             it.source in searchSources && it.expiresAt > SystemClock.elapsedRealtime() &&
                                 (needle in searchText(it.row.title) || needle in searchText(it.row.keywords))
@@ -780,6 +793,11 @@ internal fun OrganizationHomeScreen(
                 when (result) {
                     is LauncherSearchResult.Calculation -> {
                         clipboard.setPrimaryClip(ClipData.newPlainText("Result", result.value))
+                        return
+                    }
+                    is LauncherSearchResult.Contact -> {
+                        if (contactsSearch?.open(result.match) == true) dismissSearch()
+                        else Toast.makeText(context, "Could not open this contact.", Toast.LENGTH_SHORT).show()
                         return
                     }
                     is LauncherSearchResult.Provider -> {

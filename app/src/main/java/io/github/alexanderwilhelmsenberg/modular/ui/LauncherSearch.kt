@@ -1,6 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.apps.ContactSearchMatch
 import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
@@ -41,6 +42,12 @@ internal sealed interface LauncherSearchResult {
         override val detail = "Copy result"
     }
 
+    data class Contact(val match: ContactSearchMatch) : LauncherSearchResult {
+        override val key = "contact:${match.lookupUri}"
+        override val label = match.name
+        override val detail = "Contact"
+    }
+
     data class Provider(val action: ProviderSearchAction) : LauncherSearchResult {
         override val key = "provider:${action.source.stableId}:${action.row.id}"
         override val label = action.row.title
@@ -64,7 +71,7 @@ private val destinations = listOf(
     LauncherSearchResult.Destination(SettingsPage.BACKUP, "Backup & restore", "import export downloads"),
     LauncherSearchResult.Destination(SettingsPage.ADVANCED, "Advanced", "diagnostics launcher role"),
     LauncherSearchResult.Destination(SettingsPage.QUICK_ACTION, "Quick action", "home button shortcut pop-up"),
-    LauncherSearchResult.Destination(SettingsPage.SEARCH, "Search", "calculator web browser sources"),
+    LauncherSearchResult.Destination(SettingsPage.SEARCH, "Search", "calculator web browser sources contacts"),
 )
 
 private val combiningMarks = Regex("\\p{M}+")
@@ -84,17 +91,26 @@ internal class LauncherSearchIndex(apps: List<LaunchableApp>, folders: List<Fold
             Entry(result, searchText(result.label), keywords)
         }
 
-    fun find(query: String, scores: Map<AppKey, Double>, web: Boolean): List<LauncherSearchResult> {
+    fun find(
+        query: String,
+        scores: Map<AppKey, Double>,
+        web: Boolean,
+        contacts: List<ContactSearchMatch> = emptyList(),
+    ): List<LauncherSearchResult> {
         val needle = searchText(query)
         if (needle.isEmpty()) return emptyList()
         val calculation = calculateLauncherExpression(query)
-        val matches = entries.mapNotNull { entry ->
+        val contactEntries = contacts.map { match ->
+            Entry(LauncherSearchResult.Contact(match), searchText(match.name), "")
+        }
+        val matches = (entries + contactEntries).mapNotNull { entry ->
             val rank = when {
                 entry.label == needle -> if (entry.result is LauncherSearchResult.Destination) 1 else 0
                 entry.label.startsWith(needle) -> 2
                 needle in entry.label -> 3
                 entry.keywords.startsWith(needle) -> 4
                 needle in entry.keywords -> 5
+                entry.result is LauncherSearchResult.Contact -> 6
                 else -> return@mapNotNull null
             }
             rank to entry

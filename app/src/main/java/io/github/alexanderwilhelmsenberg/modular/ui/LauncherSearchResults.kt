@@ -67,6 +67,7 @@ internal fun LauncherSearchResults(
                         else -> Icon(painterResource(when (result) {
                             is LauncherSearchResult.Destination -> R.drawable.ic_home_settings
                             is LauncherSearchResult.Calculation -> R.drawable.ic_app_action_edit
+                            is LauncherSearchResult.Contact -> R.drawable.ic_search_contact
                             else -> R.drawable.ic_home_search
                         }), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -85,9 +86,16 @@ internal fun LauncherSearchResults(
 internal fun SearchSourceSettings(
     webEnabled: Boolean,
     setWebEnabled: (Boolean) -> Unit,
+    contactsEnabled: Boolean,
+    toggleContacts: () -> Unit,
     trailingPopupAccess: Boolean,
     setTrailingPopupAccess: (Boolean) -> Unit,
 ) {
+    SettingsRow(
+        "Contacts", "Show matching names from your device in launcher search", SettingsIcon.APPS,
+        Modifier.testTag("search-contacts"), onClick = toggleContacts,
+        trailing = { androidx.compose.material3.Switch(contactsEnabled, null) },
+    )
     SettingsRow(
         "Web search", "Send the query to your browser when you select Search the web", SettingsIcon.APPS,
         onClick = { setWebEnabled(!webEnabled) },

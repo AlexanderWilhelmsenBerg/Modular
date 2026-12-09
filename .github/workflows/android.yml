@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       signed_run:
-        description: Signed Core and Files build
+        description: Signed Core build
+        type: string
+        required: true
+      verification_run:
+        description: Phase 2 device tests
         type: string
         required: true
       source_sha:
         description: Git revision of the preview
-        type: string
-        required: true
-      contacts_run:
-        description: Verified optional Contacts build
         type: string
         required: true
 
@@ -24,19 +24,19 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify completed build
+      - name: Verify build and device tests
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED_RUN: ${{ inputs.signed_run }}
-          CONTACTS_RUN: ${{ inputs.contacts_run }}
+          VERIFICATION_RUN: ${{ inputs.verification_run }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           [[ "$SIGNED_RUN" =~ ^[0-9]+$ ]]
-          [[ "$CONTACTS_RUN" =~ ^[0-9]+$ ]]
+          [[ "$VERIFICATION_RUN" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName |
             jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .headSha == $sha and .workflowName == "Signed APKs"'
-          gh run view "$CONTACTS_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch |
+          gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch |
             jq -e '.conclusion == "success" and .headBranch == "ci/check-niagara-phase2"'
       - uses: actions/download-artifact@v4
         with:
@@ -44,45 +44,20 @@ jobs:
           path: signed-core
           github-token: ${{ github.token }}
           run-id: ${{ inputs.signed_run }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: modular-files-signed-apks
-          path: signed-files
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.signed_run }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: modular-contacts-preview
-          path: contacts
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.contacts_run }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: modular-addon-sdk
-          path: maven-sdk
-          github-token: ${{ github.token }}
-          run-id: 48175182968
-      - name: Publish individual APKs to a preview release
+      - name: Publish the signed Core preview APKs
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           mkdir -p assets
-          (cd maven-sdk && zip -qr ../assets/modular-search-sdk.zip .)
           for variant in debug release; do
             cp -- "$(find signed-core -type f -name "app-$variant.apk")" "assets/app-$variant.apk"
-            cp -- "$(find signed-files -type f -name "addon-files-$variant.apk")" "assets/addon-files-$variant.apk"
           done
-          cp -- "$(find contacts -type f -name 'app-debug.apk')" assets/modular-contacts-preview.apk
           cat > preview-notes.md <<'NOTES'
-          Modular Core 0.1.6 preview adds local search, calculation, Android shortcuts, app and folder pop-ups, and Quick action.
+          Modular 0.1.7 includes contact names directly in launcher search. Open Modular Settings → Search, enable Contacts, and allow contact access when Android asks. Type a name in the usual search bar. Selecting a match opens the contact in Android.
 
-          - Install the Core APK matching your current Debug or Release installation.
-          - Files 0.1.11 adds Search Downloads. Install the matching Files APK and enable Files in Modular's Search settings.
-          - The optional Contacts preview APK owns Android contact access. Grant permission there, then turn on Contacts in Modular's Search settings.
+          Install the Core APK that matches your current Debug or Release installation. The existing Files 0.1.11 APK continues to work with this preview. [Files downloads](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phase-2-preview-0.1.6).
 
-          The SDK ZIP contains the local Maven repository for module-api 0.4.1 and module-sdk 0.4.2.
-
-          These downloads are for Phase 2 testing. The in-app update catalog continues to serve the accepted releases.
+          This preview is available from GitHub. The in-app update catalog continues to serve the accepted releases.
           NOTES
-          gh release create modular-phase-2-preview-0.1.6 --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular Phase 2 Preview" --notes-file preview-notes.md assets/*.apk assets/modular-search-sdk.zip
+          gh release create modular-phase-2-preview-0.1.7 --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular Phase 2 Preview 0.1.7" --notes-file preview-notes.md assets/*.apk

@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="fixture_action" android:enabled="true"
+        android:shortcutShortLabel="@string/fixture_shortcut_label">
+        <intent android:action="android.intent.action.VIEW"
+            android:targetPackage="io.github.alexanderwilhelmsenberg.modular.testlauncher"
+            android:targetClass="android.app.Activity" />
+    </shortcut>
+</shortcuts>

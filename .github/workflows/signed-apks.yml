@@ -9,9 +9,29 @@ on:
         required: false
         default: core-and-files
         options:
+          - all-official
+          - add-ons
+          - home-screens
+          - home-assistant-only
+          - proxmox-only
           - core-and-files
           - files-only
+          - most-used-only
           - core-only
+      channel:
+        description: APK channel to build and publish
+        type: choice
+        required: false
+        default: both
+        options:
+          - debug
+          - release
+          - both
+      publish_release:
+        description: Also publish Release APKs to Settings when the selected channel includes Release
+        type: boolean
+        required: false
+        default: false
       include_reference_addons:
         description: Build legacy/reference add-on APKs for SDK testing
         type: boolean
@@ -25,6 +45,10 @@ jobs:
   signed-apks:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      UPDATE_CHANNEL: ${{ inputs.publish_release && (inputs.channel || 'both') || inputs.channel != 'release' && 'debug' || '' }}
+    outputs:
+      update_channel: ${{ steps.stage_update.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -34,6 +58,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
+      - name: Verify the updater
+        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
+        run: gradle :app:testDebugUnitTest --tests '*UpdateCatalogTest' --stacktrace
       - name: Restore private signing keystore
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
@@ -50,43 +77,66 @@ jobs:
           path.touch(mode=0o600, exist_ok=False)
           path.write_bytes(data)
           PY
-      - name: Build selected persistent debug and release APKs
+      - name: Build selected signed APKs
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
           MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
           BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
+          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
+          INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
         run: |
           python3 scripts/verify-keystore.py --expected-certificates docs/signing-certificates.json
-          case "$BUILD_TARGET" in
-            core-and-files) gradle :app:assembleDebug :app:assembleRelease :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            files-only) gradle :addon-files:assembleDebug :addon-files:assembleRelease --no-configuration-cache ;;
-            core-only) gradle :app:assembleDebug :app:assembleRelease --no-configuration-cache ;;
-            *) exit 2 ;;
-          esac
-      - name: Build legacy/reference add-on APKs for SDK testing
-        if: ${{ inputs.include_reference_addons && inputs.build_target != 'files-only' && inputs.build_target != 'core-only' }}
-        env:
-          MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
-          MODULAR_KEYSTORE_PASSWORD: ${{ secrets.MODULAR_KEYSTORE_PASSWORD }}
-        run: gradle :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease --no-configuration-cache
+          args=(--target "$BUILD_TARGET" --channel "$BUILD_CHANNEL")
+          if [ "$INCLUDE_REFERENCE" = "true" ]; then
+            args+=(--include-reference)
+          fi
+          task_list=$(python3 scripts/publish-updates.py build-tasks "${args[@]}")
+          read -r -a tasks <<< "$task_list"
+          gradle "${tasks[@]}" --no-configuration-cache
       - name: Verify selected APK signatures and variant identities
         env:
           BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
+          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
           INCLUDE_REFERENCE: ${{ inputs.include_reference_addons }}
         run: |
+          verify=(python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --channel "$BUILD_CHANNEL")
           case "$BUILD_TARGET" in
-            files-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --files-only ;;
-            core-only) python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only ;;
+            all-official)
+              "${verify[@]}" --core-only
+              "${verify[@]}" --add-ons-only
+              ;;
+            most-used-only) "${verify[@]}" --official-module addon-most-used ;;
+            home-assistant-only|proxmox-only) "${verify[@]}" --dashboard-only "${BUILD_TARGET%-only}" ;;
+            add-ons) "${verify[@]}" --add-ons-only ;;
+            home-screens) "${verify[@]}" --core-only --include-files --include-home-addons ;;
+            files-only) "${verify[@]}" --files-only ;;
+            core-only) "${verify[@]}" --core-only ;;
             core-and-files)
               if [ "$INCLUDE_REFERENCE" = "true" ]; then
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --include-files
+                "${verify[@]}" --include-files
               else
-                python3 scripts/verify-signed-apks.py --expected-certificates docs/signing-certificates.json --core-only --include-files
+                "${verify[@]}" --core-only --include-files
               fi ;;
             *) exit 2 ;;
           esac
       - name: Enforce framework source boundaries
         run: python3 scripts/check-module-boundaries.py
+      - name: Prepare update catalog assets
+        id: stage_update
+        if: ${{ env.UPDATE_CHANNEL != '' }}
+        env:
+          BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
+        run: |
+          python3 scripts/test-publish-updates.py
+          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --channel "$UPDATE_CHANNEL" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
+          echo "channel=$UPDATE_CHANNEL" >> "$GITHUB_OUTPUT"
+      - name: Upload verified assets for publication
+        if: ${{ steps.stage_update.outputs.channel != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-release-assets
+          path: build/update-release/
+          if-no-files-found: error
       - name: Verify Files-only builds leave Core unbuilt
         if: ${{ inputs.build_target == 'files-only' }}
         run: |
@@ -96,36 +146,87 @@ jobs:
               raise SystemExit("Files-only build unexpectedly produced Core APKs")
           PYCODE
       - name: Upload signed Core APKs
-        if: ${{ inputs.build_target != 'files-only' }}
+        if: ${{ contains(fromJSON('["all-official","core-and-files","core-only","home-screens"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-signed-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/*/app-*.apk
           if-no-files-found: error
       - name: Upload signed Files APKs
-        if: ${{ inputs.build_target != 'core-only' }}
+        if: ${{ contains(fromJSON('["all-official","core-and-files","files-only","home-screens"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-files-signed-apks
           path: |
-            addon-files/build/outputs/apk/debug/addon-files-debug.apk
-            addon-files/build/outputs/apk/release/addon-files-release.apk
+            addon-files/build/outputs/apk/*/addon-files-*.apk
           if-no-files-found: error
       - name: Upload legacy/reference add-on APKs
-        if: ${{ inputs.include_reference_addons && inputs.build_target != 'files-only' && inputs.build_target != 'core-only' }}
+        if: ${{ inputs.include_reference_addons && inputs.build_target == 'core-and-files' }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-reference-addons
           path: |
-            reference-sort-alphabetical/build/outputs/apk/debug/reference-sort-alphabetical-debug.apk
-            reference-sort-alphabetical/build/outputs/apk/release/reference-sort-alphabetical-release.apk
-            addon-most-used/build/outputs/apk/debug/addon-most-used-debug.apk
-            addon-most-used/build/outputs/apk/release/addon-most-used-release.apk
+            reference-sort-alphabetical/build/outputs/apk/*/reference-sort-alphabetical-*.apk
+            addon-most-used/build/outputs/apk/*/addon-most-used-*.apk
+          if-no-files-found: error
+      - name: Upload all signed add-ons
+        if: ${{ contains(fromJSON('["all-official","add-ons"]'), inputs.build_target) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-signed-addons
+          path: |
+            addon-files/build/outputs/apk/*/*.apk
+            addon-most-used/build/outputs/apk/*/*.apk
+            addon-home-assistant/build/outputs/apk/*/*.apk
+            addon-proxmox/build/outputs/apk/*/*.apk
+          if-no-files-found: error
+      - name: Upload Most Used APKs
+        if: ${{ inputs.build_target == 'most-used-only' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-most-used-signed-apks
+          path: addon-most-used/build/outputs/apk/*/*.apk
+          if-no-files-found: error
+      - name: Upload Home add-ons
+        if: ${{ contains(fromJSON('["home-screens","home-assistant-only","proxmox-only"]'), inputs.build_target) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: modular-dashboard-addons
+          path: |
+            addon-home-assistant/build/outputs/apk/*/*.apk
+            addon-proxmox/build/outputs/apk/*/*.apk
           if-no-files-found: error
       - name: Remove private signing material
         if: always()
         env:
           MODULAR_KEYSTORE_PATH: ${{ runner.temp }}/modular-signing.p12
         run: rm -f -- "$MODULAR_KEYSTORE_PATH"
+
+
+  publish:
+    if: ${{ needs.signed-apks.outputs.update_channel != '' }}
+    needs: signed-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: signed-apks-update-release
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: modular-release-assets
+          path: build/update-release/
+      - name: Publish the update catalog and signed APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_EXPLICIT: ${{ inputs.publish_release }}
+        run: |
+          args=()
+          if [ "$PUBLISH_EXPLICIT" != "true" ]; then
+            args+=(--skip-stale-debug)
+          fi
+          python3 scripts/publish-updates.py publish "${args[@]}" build/update-release

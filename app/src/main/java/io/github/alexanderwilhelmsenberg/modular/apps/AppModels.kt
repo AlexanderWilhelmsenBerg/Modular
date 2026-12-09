@@ -1,5 +1,8 @@
 package io.github.alexanderwilhelmsenberg.modular.apps
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class AppKey(
     val packageName: String,
     val activityName: String,

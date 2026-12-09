@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
@@ -67,11 +68,13 @@ import io.github.alexanderwilhelmsenberg.modular.modules.ModuleManagementEvent
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.CapabilityId
 import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
+import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, ADVANCED }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION }
 
 @Composable
-fun ModularApp(
+internal fun ModularApp(
     homeRoleAvailable: Boolean,
     homeRoleHeld: Boolean,
     modules: List<ModuleRecord>,
@@ -106,17 +109,25 @@ fun ModularApp(
     coreFeaturesContent: @Composable (() -> Unit) -> Unit = {},
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
+    backupContent: @Composable (() -> Unit) -> Unit = {},
+    onBackupBack: () -> Boolean = { false },
+    searchContent: @Composable () -> Unit = {},
+    quickActionContent: @Composable () -> Unit = {},
     corePackageName: String = "io.github.alexanderwilhelmsenberg.modular",
     initialPage: SettingsPage = SettingsPage.ROOT,
     pageRequest: Int = 0,
+    updateState: UpdateState = UpdateState(),
+    onCheckUpdates: () -> Unit = {},
+    onInstallUpdate: (UpdateProduct) -> Unit = {},
 ) {
     var currentPage by rememberSaveable(initialPage, pageRequest) { mutableStateOf(initialPage) }
     val context = LocalContext.current
     val goBack = {
         currentPage = when (currentPage) {
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
-            SettingsPage.HOME_GRID -> SettingsPage.HOME
+            SettingsPage.HOME_GRID, SettingsPage.QUICK_ACTION -> SettingsPage.HOME
             SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
+            SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
         }
     }
@@ -186,6 +197,20 @@ fun ModularApp(
                         SettingsRow("Add-ons", "Modules and activity", SettingsIcon.ADDONS,
                             Modifier.testTag("settings-open-addons"), onClick = { currentPage = SettingsPage.ADDONS })
                     }
+                    item(key = "open-updates") {
+                        val count = updateState.updateCount
+                        SettingsRow("Updates", when (count) {
+                            0 -> "Core and add-on updates"
+                            1 -> "1 update available"
+                            else -> "$count updates available"
+                        }, SettingsIcon.UPDATES, Modifier.testTag("settings-open-updates"),
+                            onClick = { currentPage = SettingsPage.UPDATES },
+                            trailing = { if (count > 0) Badge { Text(count.toString()) } })
+                    }
+                    item(key = "open-search") {
+                        SettingsRow("Search", "Choose where Modular searches", SettingsIcon.APPS, Modifier.testTag("settings-open-search"),
+                            onClick = { currentPage = SettingsPage.SEARCH })
+                    }
                     item(key = "open-advanced") {
                         SettingsRow("Advanced", "Launcher and diagnostics", SettingsIcon.ADVANCED,
                             Modifier.testTag("settings-open-advanced"), onClick = { currentPage = SettingsPage.ADVANCED })
@@ -204,6 +229,10 @@ fun ModularApp(
                     }
                 }
                 SettingsPage.HOME -> {
+                    item(key = "open-quick-action") {
+                        SettingsRow("Quick action", "Choose what the Home button opens", SettingsIcon.HOME,
+                            onClick = { currentPage = SettingsPage.QUICK_ACTION })
+                    }
                     item(key = "home-settings") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
                             homeSettingsContent { currentPage = SettingsPage.HOME_GRID }
@@ -257,8 +286,24 @@ fun ModularApp(
                         }
                     }
                 }
+                SettingsPage.UPDATES -> {
+                    item(key = "updates") { UpdateSettings(updateState, onCheckUpdates, onInstallUpdate) }
+                }
+                SettingsPage.QUICK_ACTION -> {
+                    item(key = "quick-action-settings") { quickActionContent() }
+                }
+                SettingsPage.SEARCH -> {
+                    item(key = "search-settings") { searchContent() }
+                }
+                SettingsPage.BACKUP -> {
+                    item(key = "backup-settings") { backupContent { currentPage = SettingsPage.PRODUCTIVITY } }
+                }
                 SettingsPage.ADVANCED -> {
                     item(key = "launcher-label") { SettingsSectionLabel("Launcher") }
+                    item(key = "open-backup") {
+                        SettingsRow("Backup & restore", "Save or restore your launcher setup", SettingsIcon.UPDATES,
+                            Modifier.testTag("settings-open-backup"), onClick = { currentPage = SettingsPage.BACKUP })
+                    }
                     item(key = "launcher-role") {
                         SettingsRow(
                             title = "Default launcher",
@@ -325,7 +370,11 @@ private val SettingsPage.title: String
         SettingsPage.HOME_GRID -> "Home grid"
         SettingsPage.APPEARANCE -> "Appearance"
         SettingsPage.ADDONS -> "Add-ons"
+        SettingsPage.UPDATES -> "Updates"
         SettingsPage.ADVANCED -> "Advanced"
+        SettingsPage.BACKUP -> "Backup & restore"
+        SettingsPage.SEARCH -> "Search"
+        SettingsPage.QUICK_ACTION -> "Quick action"
     }
 
 @Composable

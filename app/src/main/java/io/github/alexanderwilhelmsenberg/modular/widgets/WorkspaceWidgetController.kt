@@ -9,6 +9,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.UserManager
+import android.content.pm.LauncherApps
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
 import android.view.View
 import android.widget.TextView
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -115,12 +118,12 @@ class WorkspaceWidgetController internal constructor(
     /** Reconcile only after the persisted snapshot has loaded. */
     fun reconcile() {
         scope.launch {
-            if (store.error.value != null) return@launch
+            if (store.error.value != null || BackupWriteGate.recoveryRequired) return@launch
             if (currentHostToken.isEmpty()) return@launch
             // Read authoritative storage here: a just-committed addition can precede
             // the Compose snapshot reaching this call.
             val saved = store.currentSnapshot().widgets
-            if (store.error.value != null) return@launch
+            if (store.error.value != null || BackupWriteGate.recoveryRequired) return@launch
             placements = saved
             runCatching {
                 val stage = journal.read()
@@ -133,7 +136,7 @@ class WorkspaceWidgetController internal constructor(
                 // Only this installation's placements own host IDs. Restored records
                 // stay in the model as placeholders without protecting stale IDs.
                 val localIds = saved.filter { it.hostToken == currentHostToken }.map { it.appWidgetId }
-                abandonedWidgetIds(host.appWidgetIds.toList(), localIds, journal.read())
+                abandonedWidgetIds(host.appWidgetIds.toList(), localIds + BackupWriteGate.retainedWidgetIds, journal.read())
                     .forEach(::deleteHostIdSafely)
             }.onFailure { message("Could not reconcile widgets: ${it.message.orEmpty()}") }
         }
@@ -228,9 +231,29 @@ class WorkspaceWidgetController internal constructor(
         pendingRecovery = false
     }
 
+    fun reconnectWidget(widget: WorkspaceWidget) {
+        val serial = widget.restoreProfileSerial ?: return
+        val users = context.getSystemService(UserManager::class.java)
+        val profile = context.getSystemService(LauncherApps::class.java).profiles.firstOrNull {
+            users.getSerialNumberForUser(it) == serial
+        }
+        val info = profile?.let { manager.getInstalledProvidersForProfile(it) }
+            ?.firstOrNull { it.provider.flattenToString() == widget.provider }
+        if (info == null) {
+            message("Install the widget provider in its selected profile, then try again.")
+            return
+        }
+        bindProvider(info, widget.pageId, widget.appWidgetId, serial)
+    }
+
     fun chooseProvider(info: AppWidgetProviderInfo) {
         val page = pickerPageId ?: return
         pickerPageId = null
+        bindProvider(info, page)
+    }
+
+    private fun bindProvider(info: AppWidgetProviderInfo, page: String, replacementId: Int? = null,
+        profileSerial: Long? = null) {
         if (currentHostToken.isEmpty()) {
             message("Widget host storage is unavailable")
             return
@@ -250,11 +273,13 @@ class WorkspaceWidgetController internal constructor(
         }
         val provider = info.provider.flattenToString()
         try {
-            journal.write(WidgetStage(id, provider, page, WidgetStage.Phase.BIND, System.currentTimeMillis()))
-            if (manager.bindAppWidgetIdIfAllowed(id, info.provider)) onBound(id, info)
+            journal.write(WidgetStage(id, provider, page, WidgetStage.Phase.BIND, System.currentTimeMillis(),
+                replacementId, profileSerial))
+            if (manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) onBound(id, info)
             else launchBind?.invoke(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
             }) ?: cancelNew(id)
         } catch (failure: Exception) {
             cancelNew(id)
@@ -272,7 +297,7 @@ class WorkspaceWidgetController internal constructor(
         }
         val info = runCatching { manager.getAppWidgetInfo(stage.id) }.getOrNull()
         if (resultCode != Activity.RESULT_OK || info == null ||
-            info.provider.flattenToString() != stage.provider) {
+            !providerMatchesStage(info, stage)) {
             cancelNew(stage.id)
             return
         }
@@ -281,6 +306,11 @@ class WorkspaceWidgetController internal constructor(
             message("Could not finish widget binding: ${it.message.orEmpty()}")
         }
     }
+
+    private fun providerMatchesStage(info: AppWidgetProviderInfo, stage: WidgetStage): Boolean =
+        info.provider.flattenToString() == stage.provider &&
+            (stage.profileSerial == null ||
+                context.getSystemService(UserManager::class.java).getSerialNumberForUser(info.profile) == stage.profileSerial)
 
     private fun onBound(id: Int, info: AppWidgetProviderInfo) {
         if (info.configure != null) {
@@ -320,7 +350,7 @@ class WorkspaceWidgetController internal constructor(
     private fun finishNew(id: Int) {
         val stage = runCatching { journal.read() }.getOrNull()?.takeIf { it.id == id } ?: return
         val info = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()
-        if (info == null || info.provider.flattenToString() != stage.provider) return cancelNew(id)
+        if (info == null || !providerMatchesStage(info, stage)) return cancelNew(id)
         if (finishingNewId == id) return
         finishingNewId = id
         scope.launch {
@@ -337,11 +367,24 @@ class WorkspaceWidgetController internal constructor(
                     limits.maxContentHeightDp.coerceIn(OrganizationLimits.MIN_WIDGET_HEIGHT_DP,
                         OrganizationLimits.MAX_WIDGET_HEIGHT_DP))
                 val result = edit { current ->
-                    if (!resultMatchesStage(id, journal.read()) || current.any { it.appWidgetId == id }) current
-                    else current + WorkspaceWidget(id, stage.pageId, stage.provider, initialHeight, currentHostToken,
-                        columnSpan = span.columnSpan, rowSpan = span.rowSpan)
+                    if (!resultMatchesStage(id, journal.read()) || current.any { it.appWidgetId == id }) {
+                        current
+                    } else if (stage.replacementId != null) {
+                        current.map { widget ->
+                            if (widget.appWidgetId == stage.replacementId && widget.provider == stage.provider &&
+                                widget.restoreProfileSerial == stage.profileSerial) {
+                                widget.copy(appWidgetId = id, hostToken = currentHostToken, restoreProfileSerial = null)
+                            } else widget
+                        }
+                    } else {
+                        current + WorkspaceWidget(id, stage.pageId, stage.provider, initialHeight, currentHostToken,
+                            columnSpan = span.columnSpan, rowSpan = span.rowSpan)
+                    }
                 }
-                if (result) {
+                val saved = result && store.currentSnapshot().widgets.any {
+                    it.appWidgetId == id && it.hostToken == currentHostToken
+                }
+                if (saved) {
                     if (resultMatchesStage(id, journal.read())) runCatching { journal.clear() }.onFailure {
                         message("Could not finalize widget setup; it will be reconciled later")
                     }
@@ -406,7 +449,7 @@ class WorkspaceWidgetController internal constructor(
             ))
             if (result.isSuccess) {
                 placements = result.getOrThrow().widgets
-                if (owned) deleteHostIdSafely(id)
+                if (owned && id !in BackupWriteGate.retainedWidgetIds) deleteHostIdSafely(id)
                 return@withContext Result.success(Unit)
             }
             failure = result.exceptionOrNull() ?: failure

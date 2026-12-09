@@ -88,6 +88,8 @@ class CoreMostUsedIntegrationTest {
             store.setSource(MostUsedSource.LOCAL).getOrThrow()
             store.setSuggestedCount(1).getOrThrow()
             store.setEnabled(true).getOrThrow()
+            // Start from an Activity that has loaded the saved setup for this test.
+            rule.activityRule.scenario.recreate()
             // Most Used is at the top of the Apps drawer.
             rule.waitUntil(15_000) { rule.onAllNodesWithTag("workspace-home").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithTag("workspace-home").performScrollToIndex(0)

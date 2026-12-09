@@ -23,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -44,6 +49,7 @@ internal fun HomeBottomControls(
     onOpenSettings: () -> Unit,
     wallpaperMode: Boolean,
     modifier: Modifier = Modifier,
+    onSearchKey: (Key) -> Boolean = { false },
 ) {
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(
@@ -57,6 +63,7 @@ internal fun HomeBottomControls(
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth().height(48.dp)
                     .focusRequester(focusRequester)
+                    .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && onSearchKey(it.key) }
                     .onFocusChanged { onEditingChange(it.isFocused) }
                     .semantics { contentDescription = "Search apps" }
                     .testTag("home-search-field"),

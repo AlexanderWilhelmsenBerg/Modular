@@ -1,6 +1,8 @@
 package io.github.alexanderwilhelmsenberg.modular.testsurface
 
 import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.Intent
 import android.graphics.Color
 import android.os.IBinder
 import android.text.Editable
@@ -13,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
+import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract.Row
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.LauncherSearchEndpoint
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.BaseModuleService
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.ModuleInstanceContext
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.TrustedCorePolicy
@@ -30,11 +34,32 @@ class SurfaceModuleService : BaseModuleService() {
     }
 
     override fun createCapability(context: ModuleInstanceContext, capabilityId: String): IBinder? =
-        if (capabilityId == StandardCapabilities.WorkspaceSurface.wireValue) {
-            object : WorkspaceSurfaceEndpoint(this@SurfaceModuleService, context) {
-                override fun onCreateView(scope: WorkspaceSurfaceScope): View = fixtureView(scope)
-            }.asBinder()
-        } else null
+        when (capabilityId) {
+            StandardCapabilities.WorkspaceSurface.wireValue ->
+                object : WorkspaceSurfaceEndpoint(this@SurfaceModuleService, context) {
+                    override fun onCreateView(scope: WorkspaceSurfaceScope): View = fixtureView(scope)
+                }.asBinder()
+            StandardCapabilities.LauncherSearch.wireValue -> if (BuildConfig.SURFACE_REVISION >= 2) {
+                object : LauncherSearchEndpoint(context) {
+                    override fun actions() = listOf(
+                        Row("open", "Open independent dashboard", "sample workspace"),
+                        Row("search", "Search sample dashboard", "sample records", scope = true),
+                    )
+
+                    override fun query(scopeId: String, query: String, cancelled: () -> Boolean): List<Row> =
+                        if (!cancelled() && "sample record".contains(query, ignoreCase = true))
+                            listOf(Row("record", "Sample record")) else emptyList()
+
+                    override fun open(actionId: String): PendingIntent? {
+                        if (actionId !in setOf("open", "record")) return null
+                        val service = this@SurfaceModuleService
+                        return PendingIntent.getActivity(service, 0, Intent(service, StandaloneSurfaceActivity::class.java),
+                            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
+                    }
+                }.asBinder()
+            } else null
+            else -> null
+        }
 
     private fun fixtureView(scope: WorkspaceSurfaceScope): View {
         val context = scope.context
@@ -135,7 +160,7 @@ class SurfaceModuleService : BaseModuleService() {
                         button.contentDescription = button.text
                     }
                     .create()
-                scope.configureDialog(dialog).show()
+                scope.configureDialog(dialog, focusable = false).show()
             }
         })
         repeat(8) { index ->

@@ -19,6 +19,8 @@ interface FilesRepository {
     fun get(id: String): FileEntry
     fun search(folderIds: List<String>, filter: SearchFilter, cancel: Cancellation = Cancellation { false }): SearchPage
     fun searchPage(folderIds: List<String>, filter: SearchFilter, offset: Int, limit: Int = 100, cancel: Cancellation = Cancellation { false }): SearchPage
+    /** Bound launcher queries to immediate children of available Downloads folders. */
+    fun searchDownloads(query: String, cancel: Cancellation): List<FileEntry> = emptyList()
     fun directoryTotal(folderId: String, cancel: Cancellation = Cancellation { false }): DirectoryTotal
     fun cachedDirectoryTotal(folderId: String): DirectoryTotal?
     fun openRead(id: String): ParcelFileDescriptor

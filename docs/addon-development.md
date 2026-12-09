@@ -4,11 +4,11 @@ Modular add-ons are separately installed Android APKs. They expose a service ove
 
 ## Obtain the API
 
-The Android libraries use module-api 0.4.0 and module-sdk 0.4.1:
+The Android libraries use module-api 0.4.1 and module-sdk 0.4.2.
 
 ```kotlin
-implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.0")
-implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.1")
+implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.1")
+implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.2")
 ```
 
 Android CI publishes the release API/SDK libraries as the Maven-layout `modular-addon-sdk` artifact. Download it from a successful Android CI run and extract it into a directory such as `sdk-repository`. Point a Maven repository in your add-on's Gradle settings at the extracted directory. The standalone example takes it through `-PmodularSdkRepository=/absolute/path/to/sdk-repository`. This is a local artifact source; no Core source checkout or `project(":module-api")` dependency is needed. Android Gradle Plugin 9.4.1, Gradle 9.6, Java 17, compile SDK 37, and min SDK 29 match this release.
@@ -163,3 +163,23 @@ checks that no Core APK was produced. Use `core-only` for a Core change and
 Changing add-on layout or adding provider-owned native controls is not a reason
 to rebuild or reinstall Core. Independent publishers use their own signing key
 and retain that identity across add-on updates.
+
+### Multiple Home placements
+
+A native surface provider can declare boolean service metadata named
+`io.github.alexanderwilhelmsenberg.modular.MULTIPLE_WORKSPACE_PAGES`. Core 0.1.1
+lets the user name, position, disable and remove each placement independently.
+Use the SDK's `ModuleInstanceContext.instanceId` as the key for placement settings.
+The ID is stable across swipes, reorderings and process restarts. Each new
+placement gets a fresh ID. Existing single-screen providers keep their original
+binding and storage keys. Core supports up to 16 add-on placements in total.
+
+## Launcher search contributions
+
+Advertise `modular.launcher.search/v1` under `providedCapabilities` in the v4 descriptor. Return a `LauncherSearchEndpoint` for that capability in `BaseModuleService.createCapability`. Use `actions()` to advertise titles, keywords, and opaque action IDs. Core searches these labels locally. A source appears after the user enables it in **Settings → Search**. Consent is tied to the service, signing identity, and active instance.
+
+Use a row with `scope = true` to offer an explicit search scope. Core forwards text after the user opens that scope and submits a query. Follow the endpoint cancellation callback during provider I/O. The v1 contract allows 24 rows, a 160-character query, a 24,000-byte response, and IDs of up to 96 ASCII letters, digits, periods, hyphens, or underscores. Scoped results contain open actions. Check platform permissions in the provider before querying. Revalidate a result when it is opened.
+
+Return an immutable activity `PendingIntent` from `open(actionId)`. Give short-lived result IDs an expiry and clear them when the instance is revoked. Route any sensitive operation through the provider's UI for confirmation. Core checks the current route, consent, and pending intent creator before sending an action.
+
+The standalone page example adds search in revision 2. Its native page remains available on Core versions that support `modular.workspace.surface/v1`. Core versions with launcher search can discover the new capability after installing the updated example APK. Files implements an explicit Downloads scope for connected storage.

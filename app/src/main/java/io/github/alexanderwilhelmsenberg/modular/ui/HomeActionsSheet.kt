@@ -38,6 +38,7 @@ internal fun HomeActionsSheet(
     onAddWidget: () -> Unit,
     onEdit: () -> Unit,
     onAdvanced: () -> Unit,
+    onQuickAction: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -61,6 +62,8 @@ internal fun HomeActionsSheet(
             HorizontalDivider()
             HomeActionRow("Add widget", "workspace-menu-add-widget", SettingsIcon.ADDONS, onAddWidget)
             HomeActionRow("Edit", "workspace-menu-edit", SettingsIcon.SORT, onEdit)
+            if (onQuickAction != null) HomeActionRow("Quick action", "workspace-menu-quick-action",
+                SettingsIcon.STAR, onQuickAction)
             HomeActionRow("Advanced", "workspace-menu-advanced", SettingsIcon.ADVANCED, onAdvanced)
         }
     }

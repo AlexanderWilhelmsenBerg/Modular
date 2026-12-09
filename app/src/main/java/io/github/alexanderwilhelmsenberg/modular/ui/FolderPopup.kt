@@ -57,6 +57,8 @@ fun FolderPopup(
     onEditFolder: () -> Unit,
     anchorBounds: IntRect? = null,
     iconForApp: @Composable (LaunchableApp) -> ImageBitmap? = { rememberAppIcon(it) },
+    onEditPopup: (() -> Unit)? = null,
+    extraActions: @Composable (() -> Unit)? = null,
 ) {
     val byKey = remember(catalog) { catalog.associateBy { it.key } }
     val visibleMembers = remember(folder.members, hiddenKeys) { folder.members.filter { it !in hiddenKeys } }
@@ -95,7 +97,13 @@ fun FolderPopup(
                         TextButton(onClick = { onDismiss(); onEditFolder() }) { Text("Edit") }
                         TextButton(onClick = onDismiss) { Text("Close") }
                     }
-                    if (visibleMembers.isEmpty()) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = popupHeight - 72.dp)) {
+                    if (onEditPopup != null) item {
+                        TextButton(onClick = onEditPopup, modifier = Modifier.padding(horizontal = 12.dp)) {
+                            Text("Edit pop-up")
+                        }
+                    }
+                    if (visibleMembers.isEmpty()) item {
                         Column(Modifier.padding(20.dp)) {
                             Text(if (folder.members.isEmpty()) "This folder is empty." else "No visible apps in this folder.")
                             if (hiddenCount > 0) Text("$hiddenCount hidden app${if (hiddenCount == 1) "" else "s"} can be managed in folder settings.",
@@ -103,7 +111,6 @@ fun FolderPopup(
                             TextButton(onClick = { onDismiss(); onAddApps() }) { Text("Add apps") }
                         }
                     } else {
-                        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = popupHeight - 72.dp)) {
                             items(visibleMembers, key = { it.stableId }) { key ->
                                 val app = byKey[key]
                                 val reason = when {
@@ -129,7 +136,8 @@ fun FolderPopup(
                                 Text("$hiddenCount hidden app${if (hiddenCount == 1) "" else "s"} can be managed in folder settings.",
                                     modifier = Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall)
                             }
-                        }
+                    }
+                    if (extraActions != null) item { extraActions() }
                     }
                 }
             }

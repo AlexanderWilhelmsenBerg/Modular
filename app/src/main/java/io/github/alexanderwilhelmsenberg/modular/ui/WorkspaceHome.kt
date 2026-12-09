@@ -106,6 +106,7 @@ internal fun WorkspaceHome(
     onAddWidget: () -> Unit,
     onEditWorkspace: () -> Unit,
     onOpenWorkspaceAdvanced: () -> Unit = onEditWorkspace,
+    onQuickAction: (() -> Unit)? = null,
     widgetLayoutLimits: (WorkspaceWidget) -> WidgetLayoutLimits? = { null },
     onSaveWidgetGrid: suspend (Int, Int, Int, Int, Int) -> Result<Unit> = { _, _, _, _, _ -> Result.success(Unit) },
     onRemoveWidget: suspend (Int) -> Result<Unit> = {
@@ -308,6 +309,7 @@ internal fun WorkspaceHome(
         onAddWidget = { sheetOpen = false; pendingWidgetId = null; onAddWidget() },
         onEdit = { startEditing(pendingWidgetId) },
         onAdvanced = { sheetOpen = false; pendingWidgetId = null; onOpenWorkspaceAdvanced() },
+        onQuickAction = onQuickAction?.let { action -> { sheetOpen = false; pendingWidgetId = null; action() } },
     )
     confirmRemoveId?.let { id ->
         AlertDialog(onDismissRequest = { if (!removing) confirmRemoveId = null },

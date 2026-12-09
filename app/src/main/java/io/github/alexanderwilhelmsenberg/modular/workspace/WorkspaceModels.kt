@@ -36,6 +36,8 @@ data class WorkspaceWidget(
     /** Grid origin; -1 requests the next available slot. */
     val gridColumn: Int = -1,
     val gridRow: Int = -1,
+    /** Profile for an imported placement awaiting a new Android widget ID. */
+    val restoreProfileSerial: Long? = null,
 )
 
 enum class WorkspaceSection { CLOCK, WIDGETS, MOST_USED, LISTENING }

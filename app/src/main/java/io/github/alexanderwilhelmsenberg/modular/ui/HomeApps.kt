@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import io.github.alexanderwilhelmsenberg.modular.R
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,6 +69,7 @@ internal fun HomeAppRow(
     var menuOpen by remember(app.key) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val access = LocalPopupAccess.current
     val foreground = if (wallpaperMode) Color.White else MaterialTheme.colorScheme.onSurface
     BoxWithConstraints(
         modifier = Modifier
@@ -101,13 +107,19 @@ internal fun HomeAppRow(
                 Spacer(Modifier.width(labelStart - iconStart - 40.dp))
                 Text(
                     text = app.label,
-                    modifier = Modifier.weight(1f).padding(end = 52.dp),
+                    modifier = Modifier.weight(1f),
                     color = if (enabled) foreground else foreground.copy(alpha = 0.55f),
                     fontSize = 18.sp,
                     style = if (wallpaperMode) TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.8f), Offset(0f, 1f), 4f)) else TextStyle.Default,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (enabled && access?.trailingAccess == true && access.hasPopup(app.key)) {
+                    IconButton(onClick = { access.open(PopupOwner.App(app.key)) }, modifier = Modifier.size(48.dp)) {
+                        Icon(painterResource(R.drawable.ic_app_action_info), "Open ${app.label} pop-up",
+                            modifier = Modifier.size(18.dp), tint = foreground)
+                    }
+                } else Spacer(Modifier.width(52.dp))
             }
         }
     }

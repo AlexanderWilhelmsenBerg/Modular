@@ -6,7 +6,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupOrganizationRecords
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
+import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettingsStore
+import io.github.alexanderwilhelmsenberg.modular.mostused.SavedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.SavedPinRef
 import io.github.alexanderwilhelmsenberg.modular.mostused.coreMostUsedDataStore
 import io.github.alexanderwilhelmsenberg.modular.mostused.decodeMostUsedSettings
@@ -93,6 +97,48 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
 
     suspend fun currentSnapshot(): OrganizationSnapshot = snapshots.first()
 
+    internal suspend fun readBackupOrganization(): Pair<OrganizationSnapshot, MostUsedSettings> {
+        val preferences = dataStore.data.first()
+        return decodeSnapshot(preferences) to decodeMostUsedSettings(preferences[mostUsedSettingsKey]).public()
+    }
+
+    internal suspend fun readBackupRecords(): BackupOrganizationRecords = dataStore.data.first().let {
+        BackupOrganizationRecords(it[organizationKey], it[mostUsedSettingsKey])
+    }
+
+    internal fun prepareBackupRecords(
+        snapshot: OrganizationSnapshot,
+        enabled: Boolean,
+        days: Int,
+        suggestedCount: Int,
+    ): BackupOrganizationRecords {
+        validate(snapshot)
+        val encoded = encodeOrganization(snapshot)
+        require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
+            "Restored organization exceeds the launcher size limit"
+        }
+        return BackupOrganizationRecords(encoded, encodeMostUsedSettings(SavedSettings(
+            enabled = enabled, days = days, suggestedCount = suggestedCount,
+            pinRefs = snapshot.pins.map(SavedPinRef::from), pinSchemaVersion = 2,
+            enabledTouched = true, daysTouched = true, countTouched = true, pinsTouched = true,
+            sourceTouched = true,
+        )))
+    }
+
+    internal suspend fun replaceBackupRecords(records: BackupOrganizationRecords) {
+        dataStore.edit { preferences ->
+            val revision = decodeSnapshot(preferences).revision
+            if (records.organization == null) preferences.remove(organizationKey)
+            else preferences[organizationKey] = records.organization
+            if (records.mostUsed == null) preferences.remove(mostUsedSettingsKey)
+            else preferences[mostUsedSettingsKey] = records.mostUsed
+            val restored = decodeSnapshot(preferences).copy(revision = revision + 1)
+            preferences[organizationKey] = encodeOrganization(restored)
+        }
+        mutableError.value = null
+    }
+
+
     suspend fun ensurePinMigration(): Result<Unit> = try {
         dataStore.edit { preferences ->
             val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
@@ -150,26 +196,28 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
     private suspend fun mutate(transform: (OrganizationSnapshot) -> OrganizationSnapshot): Result<OrganizationSnapshot> {
         var committed: OrganizationSnapshot? = null
         return try {
-            dataStore.edit { preferences ->
-                val before = decodeSnapshot(preferences)
-                val changed = transform(before)
-                val next = if (changed == before) before else changed.copy(revision = before.revision + 1)
-                val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
-                validate(next)
-                val encoded = encodeOrganization(next)
-                require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
-                    "Organization storage limit reached"
+            BackupWriteGate.userWrite {
+                dataStore.edit { preferences ->
+                    val before = decodeSnapshot(preferences)
+                    val changed = transform(before)
+                    val next = if (changed == before) before else changed.copy(revision = before.revision + 1)
+                    val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
+                    validate(next)
+                    val encoded = encodeOrganization(next)
+                    require(encoded.toByteArray(Charsets.UTF_8).size <= OrganizationLimits.MAX_DOCUMENT_BYTES) {
+                        "Organization storage limit reached"
+                    }
+                    preferences[organizationKey] = encoded
+                    val refs = next.pins.map(SavedPinRef::from)
+                    if (settings.pinRefs != refs) {
+                        preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
+                            settings.copy(pinRefs = refs, pinSchemaVersion = 2,
+                                pinsTouched = settings.pinsTouched ||
+                                before.pins != next.pins),
+                        )
+                    }
+                    committed = next.copy(pinsMigrated = true)
                 }
-                preferences[organizationKey] = encoded
-                val refs = next.pins.map(SavedPinRef::from)
-                if (settings.pinRefs != refs) {
-                    preferences[mostUsedSettingsKey] = encodeMostUsedSettings(
-                        settings.copy(pinRefs = refs, pinSchemaVersion = 2,
-                            pinsTouched = settings.pinsTouched ||
-                            before.pins != next.pins),
-                    )
-                }
-                committed = next.copy(pinsMigrated = true)
             }
             val result = requireNotNull(committed)
             lastGood.value = result
@@ -279,26 +327,32 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
                 widgets = state.widgets.filterNot { it.pageId == WorkspacePageId.widget(edit.id) })
         }
         is OrganizationEdit.AddModulePage -> {
-            require(state.modulePages.none { it.component == edit.page.component }) { "Module page already exists" }
+            require(state.modulePages.none { it.placementId == edit.page.placementId }) { "Module page already exists" }
             val order = state.pageOrder.toMutableList()
             val position = edit.position ?: (order.indexOf(HomePageId.Home) + 1)
             require(position in 0..order.size) { "Invalid page position" }
-            order.add(position, HomePageId.Module(edit.page.component))
+            order.add(position, HomePageId.Module(edit.page.placementId))
             state.copy(modulePages = state.modulePages + edit.page, pageOrder = order)
         }
         is OrganizationEdit.SetModulePageEnabled -> {
-            require(state.modulePages.any { it.component == edit.component }) { "Module page no longer exists" }
+            require(state.modulePages.any { it.placementId == edit.placementId }) { "Module page no longer exists" }
             state.copy(modulePages = state.modulePages.map {
-                if (it.component == edit.component) it.copy(enabled = edit.enabled) else it
+                if (it.placementId == edit.placementId) it.copy(enabled = edit.enabled) else it
             })
         }
         is OrganizationEdit.RemoveModulePage -> {
-            require(state.modulePages.any { it.component == edit.component }) { "Module page no longer exists" }
-            state.copy(modulePages = state.modulePages.filterNot { it.component == edit.component },
-                pageOrder = state.pageOrder - HomePageId.Module(edit.component))
+            require(state.modulePages.any { it.placementId == edit.placementId }) { "Module page no longer exists" }
+            state.copy(modulePages = state.modulePages.filterNot { it.placementId == edit.placementId },
+                pageOrder = state.pageOrder - HomePageId.Module(edit.placementId))
         }
         is OrganizationEdit.SetWorkspacePreferences -> state.copy(workspacePreferences = edit.preferences)
         is OrganizationEdit.SetWidgets -> state.copy(widgets = edit.widgets)
+        is OrganizationEdit.SetPopup -> {
+            val popup = edit.popup
+            state.copy(popups = state.popups.filterNot { it.owner == popup.owner } +
+                listOfNotNull(popup.takeIf { it.items.isNotEmpty() }))
+        }
+        is OrganizationEdit.SetQuickAction -> state.copy(quickAction = edit.action)
         is OrganizationEdit.SetListeningPreferences -> state.copy(listeningPreferences = edit.preferences)
     }
 
@@ -357,11 +411,12 @@ private fun validate(snapshot: OrganizationSnapshot) {
         }
     }) { "Duplicate category name" }
     val workspaceIds = snapshot.workspacePages.map { it.id }
-    val moduleComponents = snapshot.modulePages.map { it.component }
-    require(moduleComponents.size <= OrganizationLimits.MAX_MODULE_PAGES &&
-        moduleComponents.distinct().size == moduleComponents.size &&
+    val modulePlacementIds = snapshot.modulePages.map { it.placementId }
+    require(modulePlacementIds.size <= OrganizationLimits.MAX_MODULE_PAGES &&
+        modulePlacementIds.distinct().size == modulePlacementIds.size &&
         snapshot.modulePages.all { page ->
-            page.component.length in 3..512 && page.component.contains('/') &&
+            (page.placementId == page.component || runCatching { java.util.UUID.fromString(page.placementId).toString() == page.placementId }.getOrDefault(false)) &&
+                page.component.length in 3..512 && page.component.contains('/') &&
                 page.providerId.length in 3..160 && page.name.isNotBlank() &&
                 page.name == page.name.trim() &&
                 page.name.codePointCount(0, page.name.length) <= 120 &&
@@ -381,11 +436,11 @@ private fun validate(snapshot: OrganizationSnapshot) {
             collator.compare(snapshot.workspacePages[index].name, snapshot.workspacePages[it].name) == 0
         }
     }) { "Duplicate workspace page name" }
-    require(snapshot.pageOrder.size == snapshot.categories.size + workspaceIds.size + moduleComponents.size + 1 &&
+    require(snapshot.pageOrder.size == snapshot.categories.size + workspaceIds.size + modulePlacementIds.size + 1 &&
         snapshot.pageOrder.count { it == HomePageId.Home } == 1 &&
         snapshot.pageOrder.toSet() == categoryIds.map(HomePageId::Category).toSet() +
             workspaceIds.map(HomePageId::Widget).toSet() +
-            moduleComponents.map(HomePageId::Module).toSet() + HomePageId.Home) {
+            modulePlacementIds.map(HomePageId::Module).toSet() + HomePageId.Home) {
         "Invalid page order"
     }
     require(snapshot.workspacePreferences.sectionOrder.size == WorkspaceSection.entries.size &&
@@ -406,7 +461,11 @@ private fun validate(snapshot: OrganizationSnapshot) {
     validWidgetPages.add(WorkspacePageId.HOME)
     require(snapshot.widgets.size <= OrganizationLimits.MAX_WIDGETS &&
         snapshot.widgets.map { it.appWidgetId }.distinct().size == snapshot.widgets.size &&
-        snapshot.widgets.all { widget -> widget.appWidgetId > 0 &&
+        snapshot.widgets.all { widget ->
+            (widget.appWidgetId > 0 && widget.restoreProfileSerial == null ||
+                widget.appWidgetId in -OrganizationLimits.MAX_WIDGETS..-1 &&
+                widget.hostToken.isEmpty() && widget.restoreProfileSerial != null &&
+                widget.restoreProfileSerial >= -1) &&
             widget.pageId in validWidgetPages &&
             widget.provider.length in 3..512 && widget.provider.contains('/') &&
             widget.provider.none { it.isISOControl() } &&
@@ -435,6 +494,22 @@ private fun validate(snapshot: OrganizationSnapshot) {
             collator.compare(snapshot.folders[index].name, snapshot.folders[it].name) == 0
         }
     }) { "Duplicate folder name" }
+    require(snapshot.popups.size <= LauncherPopup.MAX_SAVED &&
+        snapshot.popups.distinctBy { it.owner }.size == snapshot.popups.size &&
+        snapshot.popups.all { it.owner.valid() && it.items.size in 1..LauncherPopup.MAX_ITEMS &&
+            it.items.all(PopupItem::valid) &&
+            it.items.distinctBy { item ->
+                when (item) {
+                    is PopupItem.App -> item.key
+                    is PopupItem.Shortcut -> item.value.app to item.value.id
+                }
+            }.size == it.items.size }) { "Invalid pop-up actions" }
+    require(when (val action = snapshot.quickAction) {
+        null -> true
+        is QuickAction.Item -> action.item.valid()
+        is QuickAction.Popup -> action.owner.valid()
+        is QuickAction.Module -> action.placementId.length in 1..512 && action.placementId.none { it.isISOControl() }
+    }) { "Invalid Quick action" }
     require(snapshot.overrides.size <= OrganizationLimits.MAX_OVERRIDES &&
         snapshot.overrides.all { (pair, override) ->
             pair.categoryId in categoryIds && validAppKey(pair.appKey) && override != MembershipOverride.AUTO
@@ -453,6 +528,18 @@ private fun validate(snapshot: OrganizationSnapshot) {
         }) { "Invalid pin references" }
     require(snapshot.folders.filter { it.placement == FolderPlacement.MOST_USED }
         .all { HomePinRef.Folder(it.id) in snapshot.pins }) { "Missing folder pin" }
+}
+
+private fun PopupOwner.valid(): Boolean = when (this) {
+    is PopupOwner.App -> validAppKey(key)
+    is PopupOwner.Folder -> validId(id)
+}
+
+private fun PopupItem.valid(): Boolean = when (this) {
+    is PopupItem.App -> validAppKey(key)
+    is PopupItem.Shortcut -> validAppKey(value.app) && value.id.length in 1..256 &&
+        value.id.none { it.isISOControl() } && value.lastLabel.length in 1..160 &&
+        value.lastLabel.none { it.isISOControl() }
 }
 
 private fun validId(value: String): Boolean = value.isNotBlank() &&
@@ -484,12 +571,12 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val members: List<SavedKey>, val placement: FolderPlacement,
     val visibilityMode: FolderVisibilityMode, val matchMode: FolderMatchMode,
     val unknownFallback: UnknownFallback, val conditionIds: List<String>,
-    val iconId: String = "folder") {
+    val iconId: String = "folder", val rulesNeedReconnect: Boolean = false) {
     fun public() = FolderDefinition(id, name, members.map { it.public() }, placement,
-        visibilityMode, matchMode, unknownFallback, conditionIds, iconId)
+        visibilityMode, matchMode, unknownFallback, conditionIds, iconId, rulesNeedReconnect)
     companion object { fun from(folder: FolderDefinition) = SavedFolder(folder.id, folder.name,
         folder.members.map(SavedKey::from), folder.placement, folder.visibilityMode,
-        folder.matchMode, folder.unknownFallback, folder.conditionIds, folder.iconId) }
+        folder.matchMode, folder.unknownFallback, folder.conditionIds, folder.iconId, folder.rulesNeedReconnect) }
 }
 @Serializable private data class SavedMembership(val categoryId: String, val app: SavedKey,
     val override: MembershipOverride, val token: Long) {
@@ -502,12 +589,12 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
 }
 @Serializable private data class SavedModuleHomePage(
     val component: String, val providerId: String, val name: String, val enabled: Boolean,
-    val signerKey: String = "",
+    val signerKey: String = "", val placementId: String = component,
 ) {
-    fun public() = ModuleHomePage(component, providerId, name, enabled, signerKey)
+    fun public() = ModuleHomePage(component, providerId, name, enabled, signerKey, placementId)
     companion object {
         fun from(page: ModuleHomePage) = SavedModuleHomePage(
-            page.component, page.providerId, page.name, page.enabled, page.signerKey,
+            page.component, page.providerId, page.name, page.enabled, page.signerKey, page.placementId,
         )
     }
 }
@@ -533,13 +620,14 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val provider: String, val heightDp: Int, val hostToken: String = "",
     val span: Int = 2, val paddingDp: Int = 0,
     val columnSpan: Int = 0, val rowSpan: Int = 0,
-    val gridColumn: Int = -1, val gridRow: Int = -1) {
+    val gridColumn: Int = -1, val gridRow: Int = -1,
+    val restoreProfileSerial: Long? = null) {
     fun public() = WorkspaceWidget(appWidgetId, pageId, provider, heightDp, hostToken, span,
-        paddingDp, columnSpan, rowSpan, gridColumn, gridRow)
+        paddingDp, columnSpan, rowSpan, gridColumn, gridRow, restoreProfileSerial)
     companion object { fun from(widget: WorkspaceWidget) = SavedWidget(widget.appWidgetId,
         widget.pageId, widget.provider, widget.heightDp, widget.hostToken,
         widget.span, widget.paddingDp, widget.columnSpan, widget.rowSpan,
-        widget.gridColumn, widget.gridRow) }
+        widget.gridColumn, widget.gridRow, widget.restoreProfileSerial) }
 }
 @Serializable private data class SavedListeningPreferences(
     val enabled: Boolean = false,
@@ -564,13 +652,15 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val workspacePreferences: SavedWorkspacePreferences = SavedWorkspacePreferences(),
     val widgets: List<SavedWidget> = emptyList(),
     val listeningPreferences: SavedListeningPreferences = SavedListeningPreferences(),
+    val popups: List<LauncherPopup> = emptyList(),
+    val quickAction: QuickAction? = null,
 ) {
     fun public(): OrganizationSnapshot {
         val pairs = memberships.map { it.pair() }
         require(pairs.distinct().size == pairs.size) { "Duplicate membership pair" }
         val categoryIds = categories.mapTo(HashSet()) { it.id }
         val widgetIds = workspacePages.mapTo(HashSet()) { WorkspacePageId.widget(it.id) }
-        val moduleIds = modulePages.mapTo(HashSet()) { "module:${it.component}" }
+        val moduleIds = modulePages.mapTo(HashSet()) { "module:${it.placementId}" }
         return OrganizationSnapshot(revision = revision, categoriesEnabled = categoriesEnabled,
             categories = categories.map { it.public() }, folders = folders.map { it.public() },
             pageOrder = pageOrder.map { key -> when {
@@ -587,7 +677,7 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
             modulePages = modulePages.map { it.public() },
             workspacePreferences = workspacePreferences.public(),
             widgets = widgets.map { it.public() },
-            listeningPreferences = listeningPreferences.public())
+            listeningPreferences = listeningPreferences.public(), popups = popups, quickAction = quickAction)
     }
     companion object {
         fun from(snapshot: OrganizationSnapshot): SavedOrganization {
@@ -600,7 +690,7 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
                     HomePageId.Home -> "home"
                     is HomePageId.Category -> it.id
                     is HomePageId.Widget -> WorkspacePageId.widget(it.id)
-                    is HomePageId.Module -> "module:${it.component}"
+                    is HomePageId.Module -> "module:${it.placementId}"
                 } },
                 memberships = pairs.map { pair -> SavedMembership(pair.categoryId,
                     SavedKey.from(pair.appKey), snapshot.overrides[pair] ?: MembershipOverride.AUTO,
@@ -609,7 +699,8 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
                 modulePages = snapshot.modulePages.map(SavedModuleHomePage::from),
                 workspacePreferences = SavedWorkspacePreferences.from(snapshot.workspacePreferences),
                 widgets = snapshot.widgets.map(SavedWidget::from),
-                listeningPreferences = SavedListeningPreferences.from(snapshot.listeningPreferences))
+                listeningPreferences = SavedListeningPreferences.from(snapshot.listeningPreferences),
+                popups = snapshot.popups, quickAction = snapshot.quickAction)
         }
     }
 }

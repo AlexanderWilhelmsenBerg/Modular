@@ -28,7 +28,7 @@ on:
           - release
           - both
       publish_release:
-        description: Publish verified APKs to GitHub Releases for the in-app updater
+        description: Also publish Release APKs to Settings when the selected channel includes Release
         type: boolean
         required: false
         default: false
@@ -41,14 +41,14 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: signed-apks-${{ inputs.publish_release && 'update-release' || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
   signed-apks:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      UPDATE_CHANNEL: ${{ inputs.publish_release && (inputs.channel || 'both') || inputs.channel != 'release' && 'debug' || '' }}
+    outputs:
+      update_channel: ${{ steps.stage_update.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -121,16 +121,17 @@ jobs:
           esac
       - name: Enforce framework source boundaries
         run: python3 scripts/check-module-boundaries.py
-      - name: Prepare GitHub Release assets
-        if: ${{ inputs.publish_release }}
+      - name: Prepare update catalog assets
+        id: stage_update
+        if: ${{ env.UPDATE_CHANNEL != '' }}
         env:
-          BUILD_TARGET: ${{ inputs.build_target }}
-          BUILD_CHANNEL: ${{ inputs.channel || 'both' }}
+          BUILD_TARGET: ${{ inputs.build_target || 'core-and-files' }}
         run: |
           python3 scripts/test-publish-updates.py
-          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --channel "$BUILD_CHANNEL" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
+          python3 scripts/publish-updates.py stage --target "$BUILD_TARGET" --channel "$UPDATE_CHANNEL" --tag "modular-updates-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" build/update-release
+          echo "channel=$UPDATE_CHANNEL" >> "$GITHUB_OUTPUT"
       - name: Upload verified assets for publication
-        if: ${{ inputs.publish_release }}
+        if: ${{ steps.stage_update.outputs.channel != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-release-assets
@@ -204,10 +205,13 @@ jobs:
 
 
   publish:
-    if: ${{ inputs.publish_release }}
+    if: ${{ needs.signed-apks.outputs.update_channel != '' }}
     needs: signed-apks
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: signed-apks-update-release
+      queue: max
     permissions:
       contents: write
     steps:
@@ -219,4 +223,10 @@ jobs:
       - name: Publish the update catalog and signed APKs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/publish-updates.py publish build/update-release
+          PUBLISH_EXPLICIT: ${{ inputs.publish_release }}
+        run: |
+          args=()
+          if [ "$PUBLISH_EXPLICIT" != "true" ]; then
+            args+=(--skip-stale-debug)
+          fi
+          python3 scripts/publish-updates.py publish "${args[@]}" build/update-release

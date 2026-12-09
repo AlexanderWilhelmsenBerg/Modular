@@ -60,6 +60,17 @@ class CatalogPublishingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "older than"):
             MERGE(manifest(old), manifest(entry("app", 3, 2)))
 
+    def test_automatic_debug_publication_skips_older_packages_and_keeps_release(self):
+        core = entry("app", 8, 1, debug=True)
+        release = entry("app", 7, 1)
+        new_files = entry("addon-files", 13, 2, debug=True)
+        older_core = entry("app", 7, 2, debug=True)
+        merged, changed = MERGE(manifest(core, release), manifest(older_core, new_files), skip_stale_debug=True)
+        self.assertCountEqual(merged["packages"], [core, release, new_files])
+        self.assertEqual(changed, [new_files["packageName"]])
+        with self.assertRaisesRegex(ValueError, "older than"):
+            MERGE(manifest(release), manifest(entry("app", 6, 2)), skip_stale_debug=True)
+
     def test_rejects_duplicate_and_bad_hash(self):
         old = entry("addon-proxmox", 3, 1)
         with self.assertRaises(ValueError):

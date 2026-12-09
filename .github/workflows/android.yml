@@ -37,12 +37,11 @@ jobs:
       - name: Build Core and publish the SDK to a Maven folder
         run: |
           gradle :app:assembleDebug :app:assembleDebugAndroidTest             :test-launcher-app:assembleDebug :module-api:publishReleasePublicationToSdkRepositoryRepository             :module-sdk:publishReleasePublicationToSdkRepositoryRepository --stacktrace
-      - name: Build independent providers from the published SDK
+      - name: Build the independent provider from the published SDK
         env:
           MODULAR_SDK_REPOSITORY: ${{ github.workspace }}/build/sdk-repository
         run: |
           gradle -p examples/standalone-page-addon :app:assembleV2Debug
-          gradle -p examples/standalone-contacts-addon :app:assembleDebug :app:lintDebug
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -62,28 +61,13 @@ jobs:
             adb install examples/standalone-page-addon/app/build/outputs/apk/v2/debug/app-v2-debug.apk
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am force-stop com.google.android.apps.nexuslauncher
-            adb install examples/standalone-contacts-addon/app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n io.github.alexanderwilhelmsenberg.modular.contacts/.ContactsSettingsActivity
-            adb shell uiautomator dump /sdcard/contacts.xml
-            adb shell cat /sdcard/contacts.xml | grep -F 'Allow contact access'
-            adb shell pm grant io.github.alexanderwilhelmsenberg.modular.contacts android.permission.READ_CONTACTS
-            adb shell am force-stop io.github.alexanderwilhelmsenberg.modular.contacts
-            adb shell am start -W -n io.github.alexanderwilhelmsenberg.modular.contacts/.ContactsSettingsActivity
-            adb shell uiautomator dump /sdcard/contacts.xml
-            adb shell cat /sdcard/contacts.xml | grep -F 'Contact access is enabled.'
-            adb uninstall io.github.alexanderwilhelmsenberg.modular.contacts
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.LauncherSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#focusedSearchBackKeepsHomeVisibleAndPreservesQuery,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#searchQuerySurvivesSettingsAndActivityRecreation,io.github.alexanderwilhelmsenberg.modular.backup.BackupRestoreIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > phase2-device.log
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.LauncherSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.ui.ContactSearchIntegrationTest,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#focusedSearchBackKeepsHomeVisibleAndPreservesQuery,io.github.alexanderwilhelmsenberg.modular.ui.CoreNavigationTest#searchQuerySurvivesSettingsAndActivityRecreation,io.github.alexanderwilhelmsenberg.modular.backup.BackupRestoreIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > phase2-device.log
             cat phase2-device.log
             adb logcat -d -s LauncherSearch:D LauncherSearchTest:D
-            grep -Eq '^OK \(6 tests\)' phase2-device.log
+            grep -Eq '^OK \(7 tests\)' phase2-device.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: phase2-device-evidence
           path: phase2-device.log
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
-        with:
-          name: modular-contacts-preview
-          path: examples/standalone-contacts-addon/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error

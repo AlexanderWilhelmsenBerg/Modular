@@ -1,6 +1,6 @@
 # Niagara-inspired features implementation plan
 
-**Status** · Phase 1 passed and merged. [Phase 2](https://github.com/AlexanderWilhelmsenBerg/Modular/pull/49) is ready for device testing with [individual preview APKs](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phase-2-preview-0.1.6).  
+**Status** · Phase 1 passed and merged. [Phase 2](https://github.com/AlexanderWilhelmsenBerg/Modular/pull/49) is ready for device testing with [individual preview APKs](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phase-2-preview-0.1.7).  
 **Product contract** · [Feature specifications](../product/niagara-inspired-launcher.md)  
 **Source baseline** · Modular Core 0.1.3, revision [`f442206`](https://github.com/AlexanderWilhelmsenBerg/Modular/tree/f4422064e22ec177bc5673633f12417684b4bfc0)
 
@@ -52,7 +52,7 @@ The released baseline includes the native workspace surfaces and signed updater.
 | **2.2 · Android shortcut actions** | Query declared/pinned launcher shortcuts with the current profile and role checks. Use existing app sheet and folder sheet routes. Persist typed references independent of display labels. Support shortcut launch, pinning, disappearance, and role loss. Extend the backup allow-list for these references. |
 | **2.3 · Rich pop-ups and Quick action** | Add pop-up editing for app and folder items, trailing access control, ordinary tap behavior, and the optional Home button. Cover small windows, layout/edit conflicts, icon-only accessibility, Back ordering, and restored targets. Add the widget slot in 3.2. |
 | **2.4 · Search contribution SDK** | Publish a versioned capability for local labels/keywords and opaque open-action IDs. Establish input/response bounds and lifecycle in API docs and fixtures. Resolve per instance/profile, use current grants on execution, and hide stale results on revocation or Binder death. Test an independently built sample provider on both older and upgraded Core. |
-| **2.5 · External sources** | Add the explicit browser action and a scoped provider query route. Test with one existing add-on exposing a useful destination and scoped search. Release optional contacts separately after the permission flow works. Set cancellation and expiry checks before searching data held by a provider. |
+| **2.5 · External sources** | Add the explicit browser action and a scoped provider query route. Test with one existing add-on exposing a useful destination and scoped search. Add opt-in on-device contact matching in Core so contact results appear in regular search. Set cancellation and expiry checks before searching data held by a provider. |
 
 **Exit criteria** · Local search stays responsive and usable without providers. Long-press opens relevant shortcuts without changing normal app launch. A demo or official provider can add or change search results in its APK without changing the installed Core APK.
 

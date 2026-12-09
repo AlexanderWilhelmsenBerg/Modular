@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "moduleId": "io.github.alexanderwilhelmsenberg.modular.contacts",
+  "moduleVersion": "0.1.0",
+  "displayName": "Contacts",
+  "description": "Search Android contacts after granting access in this add-on.",
+  "coreProtocol": {"min": 4, "max": 4},
+  "providedCapabilities": ["modular.launcher.search/v1"],
+  "requestedCoreCapabilities": [],
+  "managementActivity": ".ContactsSettingsActivity",
+  "instanceConfiguration": {"schemaVersion": 1, "fields": []}
+}

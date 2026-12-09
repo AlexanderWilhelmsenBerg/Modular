@@ -23,6 +23,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.R
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +52,11 @@ internal fun AppActionsSheet(
     onOrganizeApp: ((LaunchableApp) -> Unit)? = null,
     onRemoveFromFolder: ((LaunchableApp) -> Unit)? = null,
 ) {
+    val access = LocalPopupAccess.current
+    val owner = PopupOwner.App(app.key)
+    val hasShortcuts by produceState(false, app.key, access?.shortcutHost) {
+        value = access?.takeIf { it.shortcutHost }?.shortcuts?.list(app.key)?.isNotEmpty() == true
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -103,6 +111,12 @@ internal fun AppActionsSheet(
             }
             HorizontalDivider()
 
+            if (access != null && hasShortcuts) AppActionRow("Shortcuts", "app-action:shortcuts",
+                R.drawable.ic_app_action_pin) { onDismiss(); access.showShortcuts(app) }
+            if (access != null && access.hasPopup(app.key)) AppActionRow("Open pop-up", "app-action:popup",
+                R.drawable.ic_app_action_info) { onDismiss(); access.open(owner) }
+            if (access != null) AppActionRow("Edit pop-up", "app-action:edit-popup",
+                R.drawable.ic_app_action_edit) { onDismiss(); access.edit(owner) }
             if (onPinApp != null) AppActionRow(
                 label = if (pinned) "Unpin from starred apps" else "Pin to starred apps",
                 tag = "app-action:pin",

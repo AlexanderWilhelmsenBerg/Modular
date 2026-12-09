@@ -2,6 +2,7 @@
     <!-- No module service or interaction with Core: tests ordinary app visibility. -->
     <application android:label="Visibility fixture" android:theme="@android:style/Theme.Material.Light">
         <activity android:name="android.app.Activity" android:exported="true">
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/fixture_shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

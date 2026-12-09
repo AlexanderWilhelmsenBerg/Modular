@@ -57,6 +57,16 @@ class PortableBackupTest {
         assertEquals(emptyList<BackupWidget>(), backup.widgets)
     }
 
+    @Test fun portablePopupsAndQuickActionUseProfileReferences() {
+        val shortcut = BackupPopupItem.Shortcut(workCalculator, "share-document", "Share document")
+        val popup = BackupPopup(BackupPopupOwner.App(calculator), listOf(shortcut))
+        val file = layout.copy(popups = listOf(popup), quickAction = BackupQuickAction.Item(shortcut))
+        val encoded = PortableBackupCodec.encode(file)
+        assertEquals(file, PortableBackupCodec.decode(encoded))
+        assertFalse(encoded.decodeToString().contains("profileSerial"))
+        assertThrows(IllegalArgumentException::class.java) { PortableBackupCodec.encode(file.copy(version = 1)) }
+    }
+
     @Test fun legacyAddonPlacementKeepsItsLongComponentId() {
         val namespace = "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant"
         val component = BackupComponent("$namespace.debug", "$namespace.DashboardService")
@@ -76,8 +86,8 @@ class PortableBackupTest {
         val invalid = listOf(
             byteArrayOf(0x80.toByte()),
             "{".encodeToByteArray(),
-            previouslyValid.replace("\"version\":1", "\"version\":2").encodeToByteArray(),
-            previouslyValid.replace("\"version\":1,", "").encodeToByteArray(),
+            previouslyValid.replace("\"version\":$BACKUP_VERSION", "\"version\":99").encodeToByteArray(),
+            previouslyValid.replace("\"version\":$BACKUP_VERSION,", "").encodeToByteArray(),
             previouslyValid.replaceFirst("{", "{\"password\":\"fixture\",").encodeToByteArray(),
             ("[".repeat(33) + "]".repeat(33)).encodeToByteArray(),
         )

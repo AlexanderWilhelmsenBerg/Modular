@@ -606,6 +606,21 @@ class FilesPageController internal constructor(context: Context,
         persist()
     }
 
+    internal fun openLauncherFolder(entry: FileEntry) = synchronized(lock) {
+        require(entry.isDirectory && entry.readable)
+        locationId = entry.locationId
+        folderId = entry.id
+        view = "browser"
+        query = ""
+        selected.clear()
+        currentOffset = 0
+        scrollAnchor = 0
+        scrollOffset = 0
+        message = null
+        revision++
+        persist()
+    }
+
     fun openSettings() = synchronized(lock) { cleanSettingsFolderId = null; view = "settings"; persist() }
     internal fun openCurrentOperation(id: String? = null) = synchronized(lock) {
         if (activeJobCancel != null || cleanScanCancel != null) {

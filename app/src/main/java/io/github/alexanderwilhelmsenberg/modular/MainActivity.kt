@@ -1,6 +1,8 @@
 package io.github.alexanderwilhelmsenberg.modular
 
+import android.Manifest
 import android.os.Bundle
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.pm.ServiceInfo
 import android.content.Intent
@@ -26,6 +28,7 @@ import io.github.alexanderwilhelmsenberg.modular.backup.BackupProviderIdentity
 import io.github.alexanderwilhelmsenberg.modular.ui.BackupSettings
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -33,6 +36,9 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceHomeContro
 import io.github.alexanderwilhelmsenberg.modular.appearance.HomeBackground
 import io.github.alexanderwilhelmsenberg.modular.appearance.applyHomeWindowAppearance
 import io.github.alexanderwilhelmsenberg.modular.capabilities.FeaturedAppsClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
+import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedController
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedState
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
@@ -53,6 +59,13 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.ModularTheme
 import io.github.alexanderwilhelmsenberg.modular.capabilities.AppSortClient
 import io.github.alexanderwilhelmsenberg.modular.home.HomeSortController
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppRepository
+import io.github.alexanderwilhelmsenberg.modular.apps.AndroidContactSearch
+import io.github.alexanderwilhelmsenberg.modular.apps.AndroidLauncherShortcuts
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
+import io.github.alexanderwilhelmsenberg.modular.ui.QuickActionSettings
+import io.github.alexanderwilhelmsenberg.modular.ui.SearchSourceSettings
 import io.github.alexanderwilhelmsenberg.modular.apps.AppRepository
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppActions
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
@@ -105,6 +118,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
+private const val LEGACY_CONTACTS_PACKAGE = "io.github.alexanderwilhelmsenberg.modular.contacts"
+private const val SEARCH_CONTACTS_PREFERENCE = "contacts"
+
 class MainActivity : ComponentActivity() {
     private lateinit var homeRoleController: HomeRoleController
     private lateinit var moduleRegistry: ModuleRegistry
@@ -135,6 +151,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var featuredAppsClient: FeaturedAppsClient
     private lateinit var homeFeaturedController: HomeFeaturedController
     private var homeSearchQuery by mutableStateOf("")
+    private var searchSettingsPage by mutableStateOf<SettingsPage?>(null)
+    private val searchPreferences by lazy { getSharedPreferences("launcher_search", MODE_PRIVATE) }
+    private val contactsSearch by lazy { AndroidContactSearch(this) }
+    private var contactsSearchEnabled by mutableStateOf(false)
     private var homeIntentGeneration by mutableStateOf(0)
 
     private var settingsVisible by mutableStateOf(false)
@@ -143,6 +163,19 @@ class MainActivity : ComponentActivity() {
     private var pendingUninstallPackage: String? = null
     private var pendingUpdate: UpdateProduct? = null
     private val updates by lazy { UpdateController(UpdateRepository(applicationContext), lifecycleScope) }
+
+    private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        saveContactsSearchPreference(granted)
+        if (!granted) {
+            Toast.makeText(this, "Allow Contacts access in Android app settings to include them in search.",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun saveContactsSearchPreference(enabled: Boolean) {
+        searchPreferences.edit().putBoolean(SEARCH_CONTACTS_PREFERENCE, enabled).apply()
+        contactsSearchEnabled = enabled
+    }
 
     private val updateInstaller = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -213,11 +246,13 @@ class MainActivity : ComponentActivity() {
         homeRoleController = HomeRoleController(this)
         appRepository = AndroidAppRepository(this)
         appActions = AndroidAppActions(this)
+        val localSearchHistory = LocalMostUsedHistoryStore(this)
+        val shortcuts = AndroidLauncherShortcuts(applicationContext)
         builtInMostUsed = BuiltInMostUsedController(
             appRepository, mostUsedStore, AndroidMostUsedUsageSource(this),
             CoroutineScope(lifecycleScope.coroutineContext + Dispatchers.Default),
             displayCustomizations = appCustomizationStore.customizations,
-            localHistory = LocalMostUsedHistoryStore(this),
+            localHistory = localSearchHistory,
             organization = organization.store.snapshots,
         )
         grantStore =
@@ -413,6 +448,46 @@ class MainActivity : ComponentActivity() {
                     val availableRoutes by capabilityRouter.routes.collectAsState()
                     val contexts by contextManager.contexts.collectAsState()
                     val activeContext by contextManager.active.collectAsState()
+                    var searchGrants by remember {
+                        mutableStateOf(searchPreferences.getStringSet("providers", emptySet()).orEmpty().toSet())
+                    }
+                    val searchSources = remember(availableRoutes, activeContext, identityRevision) {
+                        availableRoutes.asSequence()
+                            .filter { it.capability == StandardCapabilities.LauncherSearch }
+                            .mapNotNull { route ->
+                                val component = route.component ?: return@mapNotNull null
+                                if (component.packageName == LEGACY_CONTACTS_PACKAGE) return@mapNotNull null
+                                val identity = modulePageIdentityResolver.resolve(component.packageName).getOrNull()
+                                    ?: return@mapNotNull null
+                                val instance = activeContext.resolvedBindings
+                                    .firstOrNull { it.route == route }?.instance
+                                LauncherSearchSource(route, instance, identity.key)
+                            }.take(16).toList()
+                    }
+                    val providerSearch = remember {
+                        LauncherSearchClient(capabilityRouter) { source ->
+                            val activeRoute = capabilityRouter.routes.value.any {
+                                it.component == source.route.component && it.capability == source.route.capability &&
+                                    it.sessionId == source.route.sessionId
+                            }
+                            val consent = source.grantKey in searchPreferences.getStringSet("providers", emptySet()).orEmpty()
+                            val activeInstance = contextManager.active.value.resolvedBindings.firstOrNull {
+                                it.route.component == source.route.component && it.capability == source.route.capability
+                            }?.instance
+                            val identity = modulePageIdentityResolver.resolve(source.component.packageName).getOrNull()?.key
+                            activeRoute && consent && activeInstance == source.instance && identity == source.identity
+                        }
+                    }
+                    val enabledSearchSources = searchSources.filter { it.grantKey in searchGrants }
+                    var scopedSearchOpen by remember { mutableStateOf(false) }
+                    val searching = !settingsVisible && (homeSearchQuery.isNotBlank() || scopedSearchOpen)
+                    val searchActions by produceState(emptyList<ProviderSearchAction>(), enabledSearchSources, searching) {
+                        value = emptyList()
+                        if (!searching) return@produceState
+                        for (source in enabledSearchSources) {
+                            value = value + providerSearch.list(source).orEmpty()
+                        }
+                    }
                     val activationError by
                         contextManager.activationError.collectAsState()
                     val compositionLoadError by
@@ -430,10 +505,26 @@ class MainActivity : ComponentActivity() {
                     // by its persisted context; the built-in launcher requires no module.
                     LaunchedEffect(settingsVisible, modules, activeContext.context, instances,
                         organizationSnapshot.modulePages, lastWorkspacePlacement,
-                        identityRevision) {
+                        identityRevision, searching, searchGrants) {
                         val providerIds = activeContext.context?.bindings.orEmpty().mapNotNull { binding ->
                             instances.firstOrNull { it.id == binding.instanceId }?.providerId
                         }.toSet()
+                        val configuredSearch = activeContext.context?.bindings
+                            ?.firstOrNull { it.capability == StandardCapabilities.LauncherSearch }
+                            ?.let { binding -> instances.firstOrNull { it.id == binding.instanceId } }
+                        // Search settings discover sources. A search can then hold a session
+                        // for each opted-in provider even when its Home page is off screen.
+                        val searchComponents = if (searching && searchGrants.isNotEmpty()) modules.asSequence()
+                            .filter { module -> module.enabled &&
+                                module.component.packageName != LEGACY_CONTACTS_PACKAGE &&
+                                StandardCapabilities.LauncherSearch.wireValue in module.descriptor?.providedCapabilities.orEmpty() }
+                            .filter { module ->
+                                val instanceId = configuredSearch?.takeIf { it.providerId == module.moduleId }?.id.orEmpty()
+                                val componentKey = "|${module.component.flattenToString()}:$instanceId"
+                                searchGrants.any { it.endsWith(componentKey) } &&
+                                    modulePageIdentityResolver.resolve(module.component.packageName).getOrNull()
+                                        ?.let { it.key + componentKey in searchGrants } == true
+                            }.map { it.component }.toSet() else emptySet()
                         moduleRegistry.setConnectionDemand(
                             if (settingsVisible) null else modules.filter { module ->
                                 (module.moduleId ?: moduleRegistry.managementStore.knownProviderId(module.component)) in providerIds
@@ -446,7 +537,7 @@ class MainActivity : ComponentActivity() {
                                                         .getOrNull()?.key,
                                                 )
                                         })
-                            }.map { it.component }.toSet(),
+                            }.map { it.component }.toSet() + searchComponents,
                         )
                     }
 
@@ -459,6 +550,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val homeStateHolder = rememberSaveableStateHolder()
+                    var searchWebEnabled by remember {
+                        mutableStateOf(searchPreferences.getBoolean("web", false))
+                    }
+                    var trailingPopupAccess by remember {
+                        mutableStateOf(searchPreferences.getBoolean("trailing_popup", false))
+                    }
+                    var lastShortcutSync by remember { mutableStateOf(OrganizationSnapshot()) }
+                    LaunchedEffect(organizationSnapshot.popups, organizationSnapshot.quickAction, homeRoleHeld, identityRevision) {
+                        if (homeRoleHeld) {
+                            shortcuts.sync(lastShortcutSync, organizationSnapshot)
+                            lastShortcutSync = organizationSnapshot
+                        }
+                    }
+                    val searchScores = if (!settingsVisible && homeSearchQuery.isNotBlank()) {
+                        val history by localSearchHistory.history.collectAsState(initial = null)
+                        remember(history) { history?.scores(7).orEmpty() }
+                    } else emptyMap()
                     BackHandler { settingsVisible = false }
 
                     if (!settingsVisible) {
@@ -585,6 +693,17 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 } },
+                                searchScores = searchScores,
+                                contactsSearch = contactsSearch.takeIf { contactsSearchEnabled },
+                                searchProvider = providerSearch,
+                                searchSources = enabledSearchSources,
+                                searchActions = searchActions,
+                                onScopedSearchChanged = { scopedSearchOpen = it },
+                                shortcuts = shortcuts,
+                                shortcutHost = homeRoleHeld,
+                                trailingPopupAccess = trailingPopupAccess,
+                                onOpenSettingsPage = { page -> searchSettingsPage = page; settingsVisible = true },
+                                onWebSearch = if (searchWebEnabled) ::searchWeb else null,
                                 searchQuery = homeSearchQuery,
                                 onSearchQueryChange = { homeSearchQuery = it },
                                 listState = homeListState,
@@ -613,7 +732,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } },
                                 onMakeDefault = ::requestHomeRole,
-                                onOpenSettings = { settingsVisible = true },
+                                onOpenSettings = { searchSettingsPage = null; settingsVisible = true },
                             )
                         }
                         }
@@ -633,13 +752,58 @@ class MainActivity : ComponentActivity() {
                                 workspaceConfigureRequest > 0 -> if (workspaceAdvancedRequested) SettingsPage.HOME_GRID else SettingsPage.HOME
                                 mostUsedConfigureRequest > 0 -> SettingsPage.PRODUCTIVITY
                                 selectedModuleComponent != null -> SettingsPage.ADDONS
-                                else -> SettingsPage.ROOT
+                                else -> searchSettingsPage ?: SettingsPage.ROOT
                             }
                         }
                         val updateState by updates.state.collectAsState()
                         LaunchedEffect(Unit) { updates.refresh() }
                         ModularApp(
                             initialPage = if (backupState.needsRecovery) SettingsPage.BACKUP else settingsEntryPage,
+                            searchContent = {
+                                SearchSourceSettings(
+                                    webEnabled = searchWebEnabled,
+                                    setWebEnabled = { enabled ->
+                                        searchPreferences.edit().putBoolean("web", enabled).apply()
+                                        searchWebEnabled = enabled
+                                    },
+                                    contactsEnabled = contactsSearchEnabled,
+                                    toggleContacts = {
+                                        when {
+                                            contactsSearchEnabled -> saveContactsSearchPreference(false)
+                                            contactsSearch.hasPermission() -> saveContactsSearchPreference(true)
+                                            else -> contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                                        }
+                                    },
+                                    trailingPopupAccess = trailingPopupAccess,
+                                    setTrailingPopupAccess = { enabled ->
+                                        searchPreferences.edit().putBoolean("trailing_popup", enabled).apply()
+                                        trailingPopupAccess = enabled
+                                    },
+                                )
+                                searchSources.forEach { source ->
+                                    val enabled = source.grantKey in searchGrants
+                                    io.github.alexanderwilhelmsenberg.modular.ui.ProviderSearchSetting(source, enabled) {
+                                        val updated = if (enabled) searchGrants - source.grantKey else searchGrants + source.grantKey
+                                        searchPreferences.edit().putStringSet("providers", updated).apply()
+                                        searchGrants = updated
+                                    }
+                                }
+                            },
+                            quickActionContent = {
+                                val activeProfiles = appCatalog.profiles.filterNot { it.quietModeEnabled }
+                                    .mapTo(HashSet()) { it.serialNumber }
+                                QuickActionSettings(organizationSnapshot.quickAction,
+                                    visibleCatalog.apps.filter { it.enabled && it.key.profileSerial in activeProfiles },
+                                    organizationSnapshot.folders, organizationSnapshot.popups,
+                                    organizationSnapshot.modulePages, shortcuts,
+                                ) { action ->
+                                    lifecycleScope.launch {
+                                        organization.runtime.update(OrganizationBatch(listOf(OrganizationEdit.SetQuickAction(action))))
+                                            .onFailure { Toast.makeText(this@MainActivity,
+                                                "Could not save Quick action.", Toast.LENGTH_SHORT).show() }
+                                    }
+                                }
+                            },
                             backupContent = { openFolders ->
                                 BackupSettings(backups, organizationSnapshot.widgets, organizationSnapshot.folders,
                                     widgetController::reconnectWidget, openFolders)
@@ -765,7 +929,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 customizationError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                             },
-                            onBack = { settingsVisible = false },
+                            onBack = { searchSettingsPage = null; settingsVisible = false },
                             corePackageName = packageName,
                             managementEvents = managementEvents,
                             onSetModuleEnabled = { module, enabled -> moduleRegistry.setEnabled(module.component, enabled) },
@@ -950,6 +1114,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun searchWeb(query: String) {
+        val uri = Uri.Builder().scheme("https").authority("www.google.com").path("/search")
+            .appendQueryParameter("q", query).build()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("homeSearchQuery", homeSearchQuery)
         outState.putInt("homeIntentGeneration", homeIntentGeneration)
@@ -976,6 +1150,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        contactsSearchEnabled = searchPreferences.getBoolean(SEARCH_CONTACTS_PREFERENCE, false) &&
+            contactsSearch.hasPermission()
         if (settingsVisible) updates.refresh()
         moduleIdentityRevision++
         if (::homeRoleController.isInitialized) {
@@ -1160,5 +1336,3 @@ class MainActivity : ComponentActivity() {
             ?.let(homeRoleLauncher::launch)
     }
 }
-
-

@@ -90,6 +90,7 @@ open class FilesActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         controller = (application as FilesApplication).pageController
+        if (savedInstanceState == null) openLauncherSearchResult(intent)
         if (intent?.getBooleanExtra(EXTRA_SHOW_OPERATION, false) == true) controller.openCurrentOperation(intent.getStringExtra("operationId"))
         launchedFromCoreHandoff = savedInstanceState?.getBoolean("coreHandoff") == true
         if (intent?.getBooleanExtra(EXTRA_SETTINGS, false) == true) controller.openSettings()
@@ -131,8 +132,27 @@ open class FilesActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openLauncherSearchResult(intent)
         if (intent.getBooleanExtra(EXTRA_SHOW_OPERATION, false)) controller.openCurrentOperation(intent.getStringExtra("operationId"))
         refreshToken++
+    }
+
+    private fun openLauncherSearchResult(intent: Intent?) {
+        val token = intent?.getStringExtra(FILES_SEARCH_HANDOFF) ?: return
+        val fileId = filesSearchHandoffs.take(token) ?: return
+        val repository = (application as FilesApplication).repository
+        lifecycleScope.launch {
+            val entry = withContext(Dispatchers.IO) { runCatching { repository.get(fileId) }.getOrNull() }
+            when {
+                entry == null || !entry.readable ->
+                    Toast.makeText(this@FilesActivity, "This file is unavailable.", Toast.LENGTH_SHORT).show()
+                entry.isDirectory -> {
+                    controller.openLauncherFolder(entry)
+                    refreshToken++
+                }
+                else -> openOrShare(entry.id, false)
+            }
+        }
     }
 
     private fun openOrShare(documentId: String, share: Boolean, finishAfter: Boolean = false) {

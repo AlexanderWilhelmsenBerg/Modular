@@ -6,7 +6,7 @@
 
 Install the appropriate Modular Core APK from [GitHub Releases](https://github.com/AlexanderWilhelmsenBerg/Modular/releases). After the first installation of Core 0.1.3 or newer, **Settings → Updates** checks for updates to Core and each installed official add-on. Choose an update and confirm it in Android's installer. Android may ask you to allow Modular to install apps the first time.
 
-Use the debug APKs for a GitHub-signed debug installation and the release APKs for a release installation. Each package retains its own version and download. Use **Signed APKs** with **channel** set to **debug**, **release**, or **both**. Publish the first catalog with **all-official**, **both**, and **publish_release**. Later runs can publish one component and channel after increasing that package’s Android versionCode. Existing entries for other packages and channels carry forward in the catalog.
+Use the debug APKs for a GitHub-signed Debug installation and the release APKs for a Release installation. In **Signed APKs**, select **debug**, **release**, or **both** for the packages you need. The workflow automatically publishes newer signed Debug APKs to **Settings → Updates**, including when **both** is selected. Enable **publish_release** to publish any Release APKs from that run. Each package needs a higher Android `versionCode` to appear as an update. Other packages and channels keep their current catalog entries. For the first catalog in a fresh repository, select **all-official** and **both**, and enable **publish_release**.
 
 ## Current delivered behavior
 

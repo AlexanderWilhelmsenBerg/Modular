@@ -60,13 +60,15 @@ def checked_manifest(data):
     return entries
 
 
-def merge_catalog(previous, proposed):
+def merge_catalog(previous, proposed, *, skip_stale_debug=False):
     catalog = checked_manifest(previous)
     incoming = checked_manifest(proposed)
     added = []
     for name, row in incoming.items():
         old = catalog.get(name)
         if old and row["versionCode"] < old["versionCode"]:
+            if skip_stale_debug and name.endswith(CHANNELS["debug"]):
+                continue
             raise ValueError(f"{name} versionCode is older than the published version")
         if not old or row["versionCode"] > old["versionCode"]:
             catalog[name] = row
@@ -111,15 +113,15 @@ def previous_release(repository, directory):
     return json.loads((Path(directory) / MANIFEST).read_text())
 
 
-def publish(directory):
+def publish(directory, *, skip_stale_debug=False):
     repository = os.environ["GITHUB_REPOSITORY"]
     source = os.environ["GITHUB_SHA"]
     proposed = json.loads((directory / MANIFEST).read_text())
     with tempfile.TemporaryDirectory() as scratch:
         previous = previous_release(repository, scratch)
-    catalog, added = merge_catalog(previous, proposed)
+    catalog, added = merge_catalog(previous, proposed, skip_stale_debug=skip_stale_debug)
     if not added:
-        print("All selected packages are already published at their current version codes.")
+        print("No selected package is newer than its published version.")
         return
     if not previous["packages"] and len(added) != len(PACKAGE_IDS):
         raise ValueError("The first update release requires the all-official build target.")
@@ -155,6 +157,7 @@ def main():
     tasks.add_argument("--channel", choices=("both", *CHANNELS), default="both")
     tasks.add_argument("--include-reference", action="store_true")
     release = commands.add_parser("publish")
+    release.add_argument("--skip-stale-debug", action="store_true")
     release.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.command == "stage":
@@ -162,7 +165,7 @@ def main():
     elif args.command == "build-tasks":
         print(*build_tasks(args.target, args.channel, args.include_reference))
     else:
-        publish(args.directory)
+        publish(args.directory, skip_stale_debug=args.skip_stale_debug)
 
 
 if __name__ == "__main__":

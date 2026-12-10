@@ -91,6 +91,8 @@ class WorkspaceWidgetController internal constructor(
         private set
     private var pickerAnchor: String? = null
     private var pickerPopup: PopupOwner? = null
+    internal val workspacePickerPageId: String?
+        get() = pickerPageId?.takeIf { pickerAnchor == null && pickerPopup == null }
     var pendingRecovery by mutableStateOf(false)
         private set
 
@@ -824,6 +826,5 @@ fun rememberWorkspaceWidgetController(
     }
     // Snapshot delivery is the gate: unreferenced host IDs cannot be deleted before persistence loads.
     androidx.compose.runtime.LaunchedEffect(controller, widgets) { controller.reconcile() }
-    WidgetProviderPicker(controller)
     return controller
 }

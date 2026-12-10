@@ -54,6 +54,9 @@ internal object PortableBackupCodec {
         require(backup.format == BACKUP_FORMAT && backup.version in 1..BACKUP_VERSION) {
             "Unsupported backup version"
         }
+        require(backup.version >= 3 || backup.appearance.themeStudio == null) {
+            "Theme Studio presets require backup version 3"
+        }
         require(backup.createdAtEpochMillis in 0L..253_402_300_799_999L) { "Invalid backup date" }
         val profileIds = uniqueIds(backup.profiles.map { it.id }, 32)
         require(backup.profiles.count { it.primary } == 1) { "Invalid backup profiles" }

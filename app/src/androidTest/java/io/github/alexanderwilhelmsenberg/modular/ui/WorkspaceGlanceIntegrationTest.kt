@@ -49,7 +49,10 @@ class WorkspaceGlanceIntegrationTest {
 
         rule.onNodeWithText("Set up").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        assertTrue(device.wait(Until.hasObject(By.pkg(calendarPackage).text("Allow calendar access")), 10_000))
+        val providerVisible = device.wait(Until.hasObject(By.pkg(calendarPackage)), 10_000)
+        assertTrue("Calendar setup Activity did not open. Foreground: ${device.currentPackageName}", providerVisible)
+        assertTrue("Calendar setup did not expose the permission action",
+            device.wait(Until.hasObject(By.text("Allow calendar access")), 10_000))
         device.pressBack()
         rule.waitUntil(15_000) {
             rule.onAllNodesWithTag("workspace-home").fetchSemanticsNodes().isNotEmpty()

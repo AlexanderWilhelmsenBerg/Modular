@@ -15,6 +15,8 @@ SIGNING = runpy.run_path(str(Path(__file__).with_name("verify-signed-apks.py")))
 MODULES = dict(SIGNING["artifact_modules"](core_only=True) + SIGNING["artifact_modules"](addons_only=True))
 CHANNELS = {"debug": ".debug", "release": ""}
 PACKAGE_IDS = {package + suffix for package in MODULES.values() for suffix in CHANNELS.values()}
+LEGACY_PACKAGE_IDS = {package + suffix for module, package in MODULES.items()
+                      if module not in SIGNING["FEATURE_MODULES"] for suffix in CHANNELS.values()}
 TARGETS = {
     "all-official": tuple(MODULES),
     "add-ons": tuple(module for module in MODULES if module != "app"),
@@ -25,8 +27,10 @@ TARGETS = {
     "files-only": ("addon-files",),
     "most-used-only": ("addon-most-used",),
     "core-only": ("app",),
+    **{module.removeprefix("addon-") + "-only": (module,) for module in SIGNING["FEATURE_MODULES"]},
 }
-MANIFEST = "updates-v1.json"
+MANIFEST = "updates-v2.json"
+LEGACY_MANIFEST = "updates-v1.json"
 APK_LIMIT = 256 * 1024 * 1024
 TAG = re.compile(r"modular-updates-[0-9]{1,20}-[0-9]{1,6}")
 
@@ -44,12 +48,14 @@ def release_entry(path, package, tag):
 
 
 def checked_manifest(data):
-    if data.get("schemaVersion") != 1 or not isinstance(data.get("packages"), list):
+    version = data.get("schemaVersion")
+    if version not in (1, 2) or not isinstance(data.get("packages"), list):
         raise ValueError("Unexpected update manifest schema")
+    allowed_packages = LEGACY_PACKAGE_IDS if version == 1 else PACKAGE_IDS
     entries = {}
     for row in data["packages"]:
         package = row["packageName"]
-        if (package not in PACKAGE_IDS or package in entries
+        if (package not in allowed_packages or package in entries
                 or type(row["versionCode"]) is not int or row["versionCode"] <= 0
                 or not 0 < len(row["versionName"].strip()) <= 80
                 or not TAG.fullmatch(row["tag"])
@@ -73,7 +79,12 @@ def merge_catalog(previous, proposed, *, skip_stale_debug=False):
         if not old or row["versionCode"] > old["versionCode"]:
             catalog[name] = row
             added.append(name)
-    return dict(schemaVersion=1, packages=[catalog[key] for key in sorted(catalog)]), added
+    return dict(schemaVersion=2, packages=[catalog[key] for key in sorted(catalog)]), added
+
+
+def legacy_catalog(catalog):
+    entries = checked_manifest(catalog)
+    return dict(schemaVersion=1, packages=[row for name, row in entries.items() if name in LEGACY_PACKAGE_IDS])
 
 
 def build_tasks(target, channel, include_reference=False):
@@ -95,7 +106,7 @@ def stage(target, tag, directory, channel="both"):
             path = Path(module, "build", "outputs", "apk", variant, name)
             entries.append(release_entry(path, MODULES[module] + CHANNELS[variant], tag))
             shutil.copyfile(path, directory / name)
-    data = dict(schemaVersion=1, packages=entries)
+    data = dict(schemaVersion=2, packages=entries)
     checked_manifest(data)
     (directory / MANIFEST).write_text(json.dumps(data, indent=2) + "\n")
 
@@ -105,12 +116,13 @@ def previous_release(repository, directory):
                               capture_output=True, text=True)
     if response.returncode:
         if "HTTP 404" in response.stderr:
-            return dict(schemaVersion=1, packages=[])
+            return dict(schemaVersion=2, packages=[])
         raise RuntimeError("Could not read the current GitHub release")
     release = json.loads(response.stdout)
+    manifest = MANIFEST if any(asset["name"] == MANIFEST for asset in release["assets"]) else LEGACY_MANIFEST
     subprocess.run(["gh", "release", "download", release["tag_name"], "--repo", repository,
-                    "--pattern", MANIFEST, "--dir", directory], check=True)
-    return json.loads((Path(directory) / MANIFEST).read_text())
+                    "--pattern", manifest, "--dir", directory], check=True)
+    return json.loads((Path(directory) / manifest).read_text())
 
 
 def publish(directory, *, skip_stale_debug=False):
@@ -139,9 +151,10 @@ def publish(directory, *, skip_stale_debug=False):
     # The current catalog carries forward download tags for every earlier package.
     # gh release create stages the assets before making the release public.
     (directory / MANIFEST).write_text(json.dumps(catalog, indent=2) + "\n")
+    (directory / LEGACY_MANIFEST).write_text(json.dumps(legacy_catalog(catalog), indent=2) + "\n")
     subprocess.run(["gh", "release", "create", tag, "--repo", repository, "--target", source, "--latest",
                     "--title", f"Modular APK updates ({tag.removeprefix('modular-updates-')})",
-                    "--notes", "\n".join(notes), directory / MANIFEST, *assets], check=True)
+                    "--notes", "\n".join(notes), directory / MANIFEST, directory / LEGACY_MANIFEST, *assets], check=True)
 
 
 def main():

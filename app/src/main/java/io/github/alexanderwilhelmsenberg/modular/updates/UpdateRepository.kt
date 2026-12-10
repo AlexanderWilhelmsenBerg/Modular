@@ -9,6 +9,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
@@ -42,8 +43,10 @@ internal class UpdateRepository(private val context: Context) {
     }
 
     suspend fun fetchManifest(): Map<String, PublishedUpdate> = withContext(Dispatchers.IO) {
-        val text = openUpdateConnection(UPDATE_MANIFEST_URL) { connection ->
-            connection.inputStream.use { it.readLimitedManifest() }
+        val text = try {
+            downloadManifest(UPDATE_MANIFEST_URL)
+        } catch (_: FileNotFoundException) {
+            downloadManifest(LEGACY_UPDATE_MANIFEST_URL)
         }
         val updates = readUpdateManifest(text)
         val output = manifest.startWrite()
@@ -55,6 +58,10 @@ internal class UpdateRepository(private val context: Context) {
             throw failure
         }
         updates
+    }
+
+    private fun downloadManifest(url: String): String = openUpdateConnection(url) { connection ->
+        connection.inputStream.use { it.readLimitedManifest() }
     }
 
     @Suppress("DEPRECATION")
@@ -144,6 +151,7 @@ internal class UpdateRepository(private val context: Context) {
                 connection.setRequestProperty("Accept-Encoding", "identity")
                 when (val status = connection.responseCode) {
                     200 -> return body(connection)
+                    404 -> throw FileNotFoundException("GitHub could not find the release download.")
                     301, 302, 303, 307, 308 -> {
                         val location = connection.getHeaderField("Location") ?: throw IOException("Missing GitHub redirect.")
                         uri = uri.resolve(location)

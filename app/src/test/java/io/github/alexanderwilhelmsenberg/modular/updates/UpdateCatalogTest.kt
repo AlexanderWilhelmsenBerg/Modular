@@ -54,12 +54,21 @@ class UpdateCatalogTest {
         assertTrue(runCatching { updateDownloadUrl(UpdateProduct.CORE, UpdateChannel.DEBUG, valid) }.isFailure)
     }
 
+    @Test fun newerCatalogAddsFeatureProvidersWithoutChangingLegacyPackageRules() {
+        val calendar = entry(UpdateProduct.CALENDAR, UpdateChannel.DEBUG, 1)
+        val core = entry(UpdateProduct.CORE, UpdateChannel.RELEASE, 8)
+        assertTrue(runCatching { readUpdateManifest(manifest(calendar)) }.isFailure)
+        assertEquals(mapOf(core.packageName to core), readUpdateManifest(manifest(core)))
+        assertEquals(mapOf(core.packageName to core, calendar.packageName to calendar),
+            readUpdateManifest(manifest(core, calendar, version = 2)))
+    }
+
     private fun entry(product: UpdateProduct, channel: UpdateChannel, version: Long) = PublishedUpdate(
         product.packageName(channel), version, "version-$version", "modular-updates-123-1", 1024, "a".repeat(64),
     )
 
-    private fun manifest(vararg entries: PublishedUpdate) = buildJsonObject {
-        put("schemaVersion", 1)
+    private fun manifest(vararg entries: PublishedUpdate, version: Int = 1) = buildJsonObject {
+        put("schemaVersion", version)
         put("packages", buildJsonArray {
             entries.forEach { add(Json.encodeToJsonElement(PublishedUpdate.serializer(), it)) }
         })

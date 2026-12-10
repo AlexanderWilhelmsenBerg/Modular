@@ -237,6 +237,20 @@ internal fun ThemeStudio(
 
 @Composable
 private fun ThemeStudioPreview(draft: ThemePreset) {
+    val context = LocalContext.current
+    val repo = remember(context) { AppIconRepository.shared(context) }
+    val pack = draft.style.iconPack
+    val revision by repo.invalidationVersion.collectAsState()
+    val sampleIcons by produceState(emptyList<ImageBitmap>(), pack, revision, draft.showAppIcons) {
+        value = emptyList()
+        if (pack != null && draft.showAppIcons) value = withContext(Dispatchers.IO) {
+            repo.iconPacks.names(pack).asSequence().take(12).mapNotNull { name ->
+                runCatching {
+                    repo.iconPacks.load(PackedIconRef(pack, name), 48)?.toBitmap(48, 48)?.asImageBitmap()
+                }.getOrNull()
+            }.take(2).toList()
+        }
+    }
     ModularStudioTheme(AppearanceTheme.fromId(draft.base), draft.style) {
         val colors = MaterialTheme.colorScheme
         val foreground = if (draft.systemWallpaper) Color.White else colors.onBackground
@@ -249,12 +263,16 @@ private fun ThemeStudioPreview(draft: ThemePreset) {
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("9:41", style = studioClockStyle(draft.style.clock), color = foreground)
             Text("Wednesday, 9 December", color = foreground, style = MaterialTheme.typography.bodyMedium)
-            listOf("Camera", "Maps").forEach { label ->
+            listOf("Camera", "Maps").forEachIndexed { index, label ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (draft.showAppIcons) Box(Modifier.size(24.dp).background(colors.primaryContainer, RoundedCornerShape(5.dp)),
-                        contentAlignment = Alignment.Center) {
-                        Text(label.take(1), style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                    if (draft.showAppIcons) {
+                        val icon = sampleIcons.getOrNull(index)
+                        if (icon != null) Image(icon, null, Modifier.size(24.dp))
+                        else Box(Modifier.size(24.dp).background(colors.primaryContainer, RoundedCornerShape(5.dp)),
+                            contentAlignment = Alignment.Center) {
+                            Text(label.take(1), style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
+                        }
                     }
                     Text(label, color = foreground)
                 }
@@ -279,8 +297,8 @@ private fun StudioSwitch(label: String, enabledValue: Boolean, enabled: Boolean 
 private fun <T> ChoiceRow(label: String, values: List<Pair<String, T>>, selected: String, pick: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Box {
+        Text(label, Modifier.weight(0.4f))
+        Box(Modifier.weight(0.6f), contentAlignment = Alignment.CenterEnd) {
             TextButton(onClick = { expanded = true }, enabled = values.isNotEmpty()) { Text(selected, maxLines = 2) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 values.forEach { (name, value) -> DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; pick(value) }) }

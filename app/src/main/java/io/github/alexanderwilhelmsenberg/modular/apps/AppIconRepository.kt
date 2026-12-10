@@ -154,14 +154,16 @@ class AppIconRepository private constructor(context: Context) {
         val activity = launcher.getActivityList(request.key.packageName, user)
             .firstOrNull { it.componentName.packageName == request.key.packageName &&
                 it.componentName.className == request.key.activityName } ?: return null
-        val packIcon = runCatching {
-            iconPacks.load(request.key, request.pack, request.override, request.iconSizePx)
+        fun render(drawable: android.graphics.drawable.Drawable): ImageBitmap {
+            val bitmap = Bitmap.createBitmap(request.iconSizePx, request.iconSizePx, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, request.iconSizePx, request.iconSizePx)
+            drawable.draw(Canvas(bitmap))
+            return bitmap.asImageBitmap()
+        }
+        val packed = runCatching {
+            iconPacks.load(request.key, request.pack, request.override, request.iconSizePx)?.let(::render)
         }.getOrNull()
-        val drawable = packIcon ?: activity.getIcon(request.densityDpi) ?: return null
-        val bitmap = Bitmap.createBitmap(request.iconSizePx, request.iconSizePx, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, request.iconSizePx, request.iconSizePx)
-        drawable.draw(Canvas(bitmap))
-        return bitmap.asImageBitmap()
+        return packed ?: activity.getIcon(request.densityDpi)?.let(::render)
     }
 
     private fun invalidatePackage(packageName: String) = synchronized(lock) {

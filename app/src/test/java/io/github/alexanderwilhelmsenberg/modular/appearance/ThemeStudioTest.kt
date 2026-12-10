@@ -1,6 +1,11 @@
 package io.github.alexanderwilhelmsenberg.modular.appearance
 
 import java.io.ByteArrayInputStream
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupAppearance
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupPage
+import io.github.alexanderwilhelmsenberg.modular.backup.BackupProfile
+import io.github.alexanderwilhelmsenberg.modular.backup.PortableBackup
+import io.github.alexanderwilhelmsenberg.modular.backup.PortableBackupCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -44,5 +49,18 @@ class ThemeStudioTest {
         assertFalse(ThemeStudioBackup(presets = List(2) {
             SavedThemePreset("f419a5a9-4f3e-4ece-9354-b8b21616a6ae", preset)
         }).valid())
+    }
+
+    @Test fun portableLauncherBackupKeepsStyleAndPresets() {
+        val studio = ThemeStudioBackup(preset.style, listOf(
+            SavedThemePreset("f419a5a9-4f3e-4ece-9354-b8b21616a6ae", preset),
+        ))
+        val backup = PortableBackup(createdAtEpochMillis = 1, profiles = listOf(BackupProfile("p0", primary = true)),
+            pageOrder = listOf(BackupPage.Home), appearance = BackupAppearance(themeStudio = studio))
+        assertEquals(studio, PortableBackupCodec.decode(PortableBackupCodec.encode(backup)).appearance.themeStudio)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableBackupCodec.encode(backup.copy(appearance =
+                BackupAppearance(themeStudio = studio.copy(presets = studio.presets + studio.presets))))
+        }
     }
 }

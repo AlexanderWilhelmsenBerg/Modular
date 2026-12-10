@@ -11,6 +11,8 @@ import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.util.TypedValue
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import org.xmlpull.v1.XmlPullParser
 
@@ -53,8 +55,7 @@ internal class AndroidIconPacks(context: Context) {
         return when (value.string?.substringAfterLast('.')) {
             "png", "webp", "jpg", "jpeg" -> decodeRaster(resources, id, size)
             "xml" -> resources.getXml(id).use { xml ->
-                if (xml.nextTag() == XmlPullParser.START_TAG && xml.name == "vector") resources.getDrawable(id, null)
-                else null
+                if (boundedVector(xml)) resources.getDrawable(id, null) else null
             }
             else -> null
         }
@@ -82,6 +83,7 @@ internal class AndroidIconPacks(context: Context) {
                     if (xml.eventType != XmlPullParser.START_TAG || xml.name != "item") continue
                     val name = xml.getAttributeValue(null, "drawable") ?: continue
                     if (!iconResourcePattern.matches(name)) continue
+                    if (names.size >= MAX_PACK_NAMES && name !in names) continue
                     names += name
                     val raw = xml.getAttributeValue(null, "component") ?: continue
                     if (raw.length > 512 || !raw.startsWith("ComponentInfo{") || !raw.endsWith('}')) continue
@@ -97,7 +99,7 @@ internal class AndroidIconPacks(context: Context) {
                 while (xml.next() != XmlPullParser.END_DOCUMENT && ++events <= MAX_XML_EVENTS) {
                     if (xml.eventType != XmlPullParser.START_TAG || xml.name != "item") continue
                     val name = xml.getAttributeValue(null, "drawable") ?: continue
-                    if (iconResourcePattern.matches(name)) names += name
+                    if (names.size < MAX_PACK_NAMES && iconResourcePattern.matches(name)) names += name
                 }
             }
             PackIndex(resources, activities, names, names.sorted()).also { indices.put(ref, it) }
@@ -106,15 +108,50 @@ internal class AndroidIconPacks(context: Context) {
 
     private fun decodeRaster(resources: Resources, id: Int, size: Int): Drawable? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resources.openRawResource(id).use { BitmapFactory.decodeStream(it, null, bounds) }
+        resources.openRawResource(id).use { BitmapFactory.decodeStream(LimitedIconStream(it), null, bounds) }
         if (bounds.outWidth !in 1..MAX_RASTER_SIDE || bounds.outHeight !in 1..MAX_RASTER_SIDE) return null
         var sample = 1
         val target = size.coerceIn(32, 256)
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > target * 2) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample; inScaled = false }
         return resources.openRawResource(id).use { stream ->
-            BitmapFactory.decodeStream(stream, null, options)?.let { BitmapDrawable(resources, it) }
+            BitmapFactory.decodeStream(LimitedIconStream(stream), null, options)?.let { BitmapDrawable(resources, it) }
         }
+    }
+
+    /** Avoid external styles, arbitrary drawables and expensive or deep vector path hierarchies. */
+    private fun boundedVector(xml: XmlPullParser): Boolean {
+        if (xml.nextTag() != XmlPullParser.START_TAG || xml.name != "vector") return false
+        var attributes = 0
+        var events = 0
+        do {
+            if (++events > 512 || xml.depth > 12) return false
+            if (xml.eventType != XmlPullParser.START_TAG) continue
+            if (xml.name !in VECTOR_TAGS || xml.attributeCount > 32) return false
+            for (index in 0 until xml.attributeCount) {
+                val value = xml.getAttributeValue(index)
+                attributes += value.length
+                if (attributes > 32_768 || value.startsWith('@') || value.startsWith('?')) return false
+            }
+        } while (xml.next() != XmlPullParser.END_DOCUMENT)
+        return true
+    }
+
+    private class LimitedIconStream(input: InputStream) : FilterInputStream(input) {
+        private var left = 16 * 1024 * 1024
+
+        override fun read(): Int {
+            if (left == 0) return -1
+            return super.read().also { if (it != -1) left-- }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+            if (left == 0 && count > 0) return -1
+            return super.read(buffer, offset, minOf(count, left)).also { if (it > 0) left -= it }
+        }
+
+        override fun skip(count: Long): Long =
+            super.skip(count.coerceIn(0, left.toLong())).also { left -= it.toInt() }
     }
 
     @Suppress("DEPRECATION")
@@ -132,7 +169,9 @@ internal class AndroidIconPacks(context: Context) {
 
     private companion object {
         const val MAX_XML_EVENTS = 20_000
+        const val MAX_PACK_NAMES = 4_096
         const val MAX_RASTER_SIDE = 8_192
+        val VECTOR_TAGS = setOf("vector", "group", "path", "clip-path")
         val DISCOVERY_ACTIONS = listOf("org.adw.launcher.THEMES", "com.anddoes.launcher.THEME",
             "com.teslacoilsw.launcher.THEME", "com.novalauncher.THEME")
     }

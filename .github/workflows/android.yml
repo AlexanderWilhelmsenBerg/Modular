@@ -47,7 +47,26 @@ jobs:
           gradle-version: "9.6.0"
       - name: Compile launcher and add-on, run focused tests
         run: |
-          gradle :addon-notifications:assembleDebug :addon-notifications:testDebugUnitTest :addon-notifications:lintDebug :app:assembleDebug --stacktrace
+          gradle :addon-notifications:assembleDebug :addon-notifications:assembleDebugAndroidTest :addon-notifications:testDebugUnitTest :addon-notifications:lintDebug :app:assembleDebug --stacktrace
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb install addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
+            adb install addon-notifications/build/outputs/apk/androidTest/debug/addon-notifications-debug-androidTest.apk
+            adb shell am instrument -w io.github.alexanderwilhelmsenberg.modular.addon.notifications.debug.test/androidx.test.runner.AndroidJUnitRunner > notification-device.log
+            cat notification-device.log
+            grep -Eq '^OK \(1 test\)' notification-device.log
       - uses: actions/upload-artifact@v4
         with:
           name: notifications-and-media-debug

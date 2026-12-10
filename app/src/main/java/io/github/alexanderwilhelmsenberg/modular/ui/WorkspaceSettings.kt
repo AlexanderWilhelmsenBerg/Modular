@@ -113,9 +113,10 @@ fun WorkspaceSettingsUi(
         if (sectionDraft == snapshot.workspacePreferences.sectionOrder.filter {
                 it != WorkspaceSection.MOST_USED }) sectionDraft = null
     }
-    LaunchedEffect(snapshot.widgets) {
+    val visibleWidgets = remember(snapshot.widgets, snapshot.widgetSlots) { snapshot.visibleWidgets }
+    LaunchedEffect(visibleWidgets) {
         widgetDrafts = widgetDrafts.filterNot { (page, draft) ->
-            draft == snapshot.widgets.filter { it.pageId == page }.map { it.appWidgetId }
+            draft == visibleWidgets.filter { it.pageId == page }.map { it.appWidgetId }
         }
     }
     LaunchedEffect(initialOpenRequest) {
@@ -280,7 +281,7 @@ fun WorkspaceSettingsUi(
                     OutlinedButton(onClick = { add(selectedPage.first) }, enabled = !busy,
                         modifier = Modifier.fillMaxWidth().testTag("workspace-add-widget")) { Text("Add widget to ${selectedPage.second}") }
                 }
-                val savedWidgets = snapshot.widgets.filter { it.pageId == selectedPage.first }
+                val savedWidgets = visibleWidgets.filter { it.pageId == selectedPage.first }
                 val savedIds = savedWidgets.map { it.appWidgetId }
                 val draftIds = widgetDrafts[selectedPage.first]?.let {
                     normalizedWidgetOrderDraft(it, savedIds)
@@ -303,7 +304,8 @@ fun WorkspaceSettingsUi(
                                 TextButton(enabled = !busy, onClick = {
                                     if (onMoveWidget != null) onMoveWidget(widget.appWidgetId, id)
                                     else save(OrganizationEdit.SetWidgets(snapshot.widgets.map {
-                                        if (it.appWidgetId == widget.appWidgetId) it.copy(pageId = id) else it
+                                        if (it.placementId in snapshot.slotFor(widget).members)
+                                            it.copy(pageId = id, gridColumn = -1, gridRow = -1) else it
                                     }))
                                 }) { Text("Move to $name", modifier = Modifier.widthIn(max = 220.dp),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -329,7 +331,7 @@ fun WorkspaceSettingsUi(
                     })
                 if (widgets.isNotEmpty()) {
                     Button(onClick = {
-                        val reordered = snapshot.widgets.withWidgetPageOrder(selectedPage.first, draftIds)
+                        val reordered = snapshot.widgets.withWidgetPageOrder(selectedPage.first, draftIds, savedIds.toSet())
                         save(OrganizationEdit.SetWidgets(reordered),
                             afterSuccess = { widgetOrderErrors = widgetOrderErrors - selectedPage.first },
                             onFailure = {
@@ -400,7 +402,7 @@ fun WorkspaceSettingsUi(
             onSave = { name, _ -> save(OrganizationEdit.UpdateWorkspacePage(page.copy(name = name))) { renameId = null } })
     }
     snapshot.workspacePages.firstOrNull { it.id == deleteId }?.let { page ->
-        val count = snapshot.widgets.count { it.pageId == WorkspacePageId.widget(page.id) }
+        val count = visibleWidgets.count { it.pageId == WorkspacePageId.widget(page.id) }
         AlertDialog(
             onDismissRequest = { if (!busy) deleteId = null },
             title = { Text("Delete ${page.name}?") },
@@ -420,7 +422,7 @@ fun WorkspaceSettingsUi(
             save(OrganizationEdit.SetWorkspacePreferences(preferences), afterSuccess = onSuccess)
         },
     )
-    snapshot.widgets.firstOrNull { it.appWidgetId == editWidgetId }?.let { widget ->
+    visibleWidgets.firstOrNull { it.appWidgetId == editWidgetId }?.let { widget ->
         val limits = widgetLayoutLimits(widget)
         val saveGrid = onSaveWidgetGridLayout
         if (limits != null && saveGrid != null) WidgetSizeEditor(
@@ -452,8 +454,12 @@ internal fun normalizedWidgetOrderDraft(draft: List<Int>, current: List<Int>): L
     draft.filter { it in current }.distinct() + current.filter { it !in draft }
 
 /** Match the existing move-by behavior: order within this page, then first-fit its grid cells. */
-internal fun List<WorkspaceWidget>.withWidgetPageOrder(pageId: String, draft: List<Int>): List<WorkspaceWidget> {
-    val current = filter { it.pageId == pageId }
+internal fun List<WorkspaceWidget>.withWidgetPageOrder(
+    pageId: String, draft: List<Int>, visible: Set<Int>? = null,
+): List<WorkspaceWidget> {
+    fun isVisible(widget: WorkspaceWidget) = widget.pageId == pageId &&
+        (visible == null || widget.appWidgetId in visible)
+    val current = filter(::isVisible)
     val currentIds = current.map { it.appWidgetId }
     val normalized = normalizedWidgetOrderDraft(draft, currentIds)
     if (normalized == currentIds) return this
@@ -461,7 +467,7 @@ internal fun List<WorkspaceWidget>.withWidgetPageOrder(pageId: String, draft: Li
     val reordered = normalized.map { byId.getValue(it) }
     var next = 0
     return map { widget ->
-        if (widget.pageId == pageId) reordered[next++].copy(gridColumn = -1, gridRow = -1)
+        if (isVisible(widget)) reordered[next++].copy(gridColumn = -1, gridRow = -1)
         else widget
     }
 }

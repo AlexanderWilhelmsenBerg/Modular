@@ -617,7 +617,14 @@ class MainActivity : ComponentActivity() {
                                     WorkspaceWidgetTile(widgetController, widget, editMode = false, onLongPress = onLongPress)
                                 },
                                 canFitHalfWidget = widgetController::canFitHalf,
-                                widgetLayoutLimits = widgetController::layoutLimits,
+                                widgetLayoutLimits = { widget -> widgetController.slotLayoutLimits(widget, organizationSnapshot) },
+                                widgetLabel = { widget -> runCatching {
+                                    widgetController.providerInfo(widget)?.loadLabel(packageManager).orEmpty()
+                                }.getOrDefault("").ifBlank { widget.provider.substringBefore('/') } },
+                                onAddStackMember = widgetController::addStackMember,
+                                onAddPopupWidget = widgetController::addPopupWidget,
+                                onSelectWidgetSlotMember = widgetController::selectSlotMember,
+                                onSaveWidgetSlot = widgetController::saveSlotEdit,
                                 onSaveWidgetGrid = widgetController::saveWidgetGrid,
                                 onRemoveWidget = widgetController::removeWidgetAndAwait,
                                 onAddWidget = widgetController::addWidget,
@@ -831,7 +838,7 @@ class MainActivity : ComponentActivity() {
                                     onAddWidget = widgetController::addWidget,
                                     onReconfigureWidget = widgetController::reconfigureWidget,
                                     onResizeWidget = widgetController::resizeWidget,
-                                    widgetLayoutLimits = widgetController::layoutLimits,
+                                    widgetLayoutLimits = { widget -> widgetController.slotLayoutLimits(widget, organizationSnapshot) },
                                     canFitHalfWidget = widgetController::canFitHalf,
                                     onSaveWidgetGridLayout = widgetController::saveWidgetGridLayout,
                                     onRemoveWidget = widgetController::removeWidget,

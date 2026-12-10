@@ -57,6 +57,7 @@ import io.github.alexanderwilhelmsenberg.modular.apps.*
 import io.github.alexanderwilhelmsenberg.modular.appearance.WallpaperHomeScrim
 import io.github.alexanderwilhelmsenberg.modular.organization.*
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetLayoutLimits
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -113,6 +114,12 @@ internal fun OrganizationHomeScreen(
     widgetContent: @Composable (WorkspaceWidget, () -> Unit) -> Unit = { _, _ -> },
     canFitHalfWidget: (WorkspaceWidget, Int) -> Boolean = { _, _ -> true },
     widgetLayoutLimits: (WorkspaceWidget) -> WidgetLayoutLimits? = { null },
+    widgetLabel: (WorkspaceWidget) -> String = { it.provider.substringBefore('/') },
+    onAddStackMember: (WorkspaceWidget) -> Unit = {},
+    onAddPopupWidget: (PopupOwner) -> Unit = {},
+    onSelectWidgetSlotMember: (String, String) -> Unit = { _, _ -> },
+    onSaveWidgetSlot: suspend (WorkspaceWidgetSlot, List<String>, Boolean) -> Result<Unit> =
+        { _, _, _ -> Result.failure(IllegalStateException("Widget editing is unavailable")) },
     onSaveWidgetGrid: suspend (Int, Int, Int, Int, Int) -> Result<Unit> = { _, _, _, _, _ -> Result.success(Unit) },
     onRemoveWidget: suspend (Int) -> Result<Unit> = {
         Result.failure(IllegalStateException("Widget removal is unavailable"))
@@ -183,9 +190,14 @@ internal fun OrganizationHomeScreen(
     val homeWorkspaceList = rememberLazyListState()
     var retainedListeningApps by remember { mutableStateOf(listeningApps) }
     val workspacePage = pageName == "home" || pageName.startsWith("widget:") || pageName.startsWith("module:")
+    var showAppPopup by remember { mutableStateOf<PopupOwner.App?>(null) }
+    val popupWidgetVisible = snapshot.widgetSlots.any { slot ->
+        val owner = slot.popup
+        owner != null && (owner == showAppPopup || owner is PopupOwner.Folder && owner.id == openFolderId)
+    }
     val widgetSurfaceVisible = workspaceMode && workspacePage && vertical.progress < 1f && !searchVisible
     val currentWidgetVisibilityCallback by rememberUpdatedState(onWidgetSurfaceVisible)
-    SideEffect { onWidgetSurfaceVisible(widgetSurfaceVisible) }
+    SideEffect { onWidgetSurfaceVisible(widgetSurfaceVisible || popupWidgetVisible) }
     DisposableEffect(Unit) {
         onDispose { currentWidgetVisibilityCallback(false) }
     }
@@ -299,8 +311,25 @@ internal fun OrganizationHomeScreen(
         (projection.appListFolders + projection.mostUsedFolders).mapTo(HashSet()) { it.definition.id }
     }
     var searchAppAction by remember { mutableStateOf<LaunchableApp?>(null) }
-    var showAppPopup by remember { mutableStateOf<PopupOwner.App?>(null) }
     var editPopup by remember { mutableStateOf<PopupOwner?>(null) }
+    var editingWidgetSlotId by remember { mutableStateOf<String?>(null) }
+    val widgetsByPlacement = remember(snapshot.widgets) { snapshot.widgets.associateBy { it.placementId } }
+    val widgetAnchors = remember(snapshot.widgets, snapshot.widgetSlots) { snapshot.visibleWidgets }
+    fun editWidgetStack(widget: WorkspaceWidget) {
+        val slot = snapshot.slotFor(widget)
+        if (slot.members.size == 1 && slot.popup == null) onAddStackMember(widget)
+        else editingWidgetSlotId = slot.id
+    }
+    val renderPopupWidget: @Composable (PopupOwner) -> Unit = { owner ->
+        snapshot.widgetSlots.firstOrNull { it.popup == owner }?.let { slot ->
+            widgetsByPlacement[slot.anchorId]?.let { anchor ->
+                WidgetSlotSurface(slot, anchor.copy(heightDp = anchor.heightDp.coerceAtMost(320)),
+                    widgetsByPlacement, onSelectWidgetSlotMember,
+                    onLongPress = { editingWidgetSlotId = slot.id },
+                    widgetContent = widgetContent)
+            }
+        }
+    }
     var shortcutApp by remember { mutableStateOf<LaunchableApp?>(null) }
     fun openPopup(owner: PopupOwner) {
         when (owner) {
@@ -330,9 +359,10 @@ internal fun OrganizationHomeScreen(
         }
     }
     val openCurrentPopup by rememberUpdatedState(::openPopup)
-    val popupAccess = remember(shortcuts, shortcutHost, trailingPopupAccess, snapshot.popups, sorterController) {
+    val popupAccess = remember(shortcuts, shortcutHost, trailingPopupAccess, snapshot.popups, snapshot.widgetSlots, sorterController) {
         shortcuts?.takeIf { sorterController == null }?.let {
             val owners = snapshot.popups.mapTo(HashSet()) { popup -> popup.owner }
+            owners.addAll(snapshot.widgetSlots.mapNotNull { slot -> slot.popup })
             PopupAccess(it, shortcutHost, trailingPopupAccess, { key -> PopupOwner.App(key) in owners },
                 { owner -> openCurrentPopup(owner) }, { owner -> editPopup = owner }, { app -> shortcutApp = app })
         }
@@ -514,7 +544,9 @@ internal fun OrganizationHomeScreen(
                         pageId = pageKey,
                         pageTitle = widgetPage?.name,
                         preferences = snapshot.workspacePreferences,
-                        widgets = snapshot.widgets,
+                        widgets = widgetAnchors,
+                        widgetSlots = snapshot.widgetSlots,
+                        onEditWidgetStack = ::editWidgetStack,
                         canFitHalfWidget = canFitHalfWidget,
                         widgetContent = { widget, onLongPress ->
                             var slotHeightDp by rememberSaveable(widget.appWidgetId, widget.heightDp, widget.paddingDp) {
@@ -523,7 +555,10 @@ internal fun OrganizationHomeScreen(
                             if (widgetSurfaceVisible && pageName == pageKey) {
                                 Box(Modifier.fillMaxWidth().onSizeChanged { size ->
                                     if (size.height > 0) slotHeightDp = with(density) { size.height.toDp().value.roundToInt() }
-                                }) { widgetContent(widget, onLongPress) }
+                                }) {
+                                    WidgetSlotSurface(snapshot.slotFor(widget), widget, widgetsByPlacement,
+                                        onSelectWidgetSlotMember, onLongPress, widgetContent)
+                                }
                             } else {
                                 Spacer(Modifier.fillMaxWidth().height(slotHeightDp.dp))
                             }
@@ -937,6 +972,7 @@ internal fun OrganizationHomeScreen(
                     snapshot.popups.firstOrNull { it.owner == PopupOwner.Folder(folder.id) }?.items.orEmpty(),
                     eligibleApps, shortcuts,
                 ) { item -> openFolderId = null; selectPopupItem(item) }
+                renderPopupWidget(PopupOwner.Folder(folder.id))
             })
     } }
     editingFolderId?.let { id -> OrganizationFoldersDialog(snapshot, catalog.apps, runtime,
@@ -971,6 +1007,7 @@ internal fun OrganizationHomeScreen(
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
                     PopupItemRows(snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty(),
                         eligibleApps, shortcuts) { item -> showAppPopup = null; selectPopupItem(item) }
+                    renderPopupWidget(owner)
                 }
                 TextButton(onClick = { showAppPopup = null; editPopup = owner },
                     modifier = Modifier.padding(horizontal = 16.dp)) { Text("Edit pop-up") }
@@ -978,11 +1015,16 @@ internal fun OrganizationHomeScreen(
         }
         editPopup?.let { owner ->
             val revision = remember(owner) { snapshot.revision }
+            val popupWidget = snapshot.widgetSlots.firstOrNull { it.popup == owner }
             PopupEditor(title(owner), snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty(),
                 eligibleApps, shortcuts, onSave = { items ->
                     runtime.update(OrganizationBatch(listOf(OrganizationEdit.SetPopup(LauncherPopup(owner, items))),
                         revision)).isSuccess
-                }, onDismiss = { editPopup = null })
+                }, onDismiss = { editPopup = null }, widgetAction = {
+                    editPopup = null
+                    if (popupWidget == null) onAddPopupWidget(owner)
+                    else editingWidgetSlotId = popupWidget.id
+                }, widgetActionLabel = if (popupWidget == null) "Add widget" else "Edit widgets")
         }
         shortcutApp?.let { app ->
             LauncherActionSheet("${app.label} shortcuts", { shortcutApp = null }) {
@@ -1002,6 +1044,17 @@ internal fun OrganizationHomeScreen(
             }
         }
     }
+    editingWidgetSlotId?.let { id -> snapshot.widgetSlots.firstOrNull { it.id == id }?.let { slot ->
+        WidgetSlotEditor(slot,
+            label = { member -> widgetsByPlacement[member]?.let(widgetLabel) ?: "Unavailable widget" },
+            onAdd = {
+                editingWidgetSlotId = null
+                val popup = slot.popup
+                if (popup != null) onAddPopupWidget(popup)
+                else widgetsByPlacement[slot.anchorId]?.let(onAddStackMember)
+            },
+            onSave = onSaveWidgetSlot, onDismiss = { editingWidgetSlotId = null })
+    } }
     if (setupSorter) OrganizationSorterSetup(snapshot, runtime,
         onStart = { left, right -> setupSorter = false; onStartSorter(left, right) },
         onDismiss = { setupSorter = false })

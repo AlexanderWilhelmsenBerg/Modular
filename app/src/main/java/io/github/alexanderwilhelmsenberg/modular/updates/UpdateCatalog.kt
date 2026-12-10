@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val REPOSITORY = "https://github.com/AlexanderWilhelmsenBerg/Modular"
+internal const val WIDGET_ADDON_DOWNLOADS_URL = "$REPOSITORY/releases/tag/modular-phases-3-6-preview-0.1.8"
 internal const val UPDATE_MANIFEST_URL = "$REPOSITORY/releases/latest/download/updates-v2.json"
 internal const val LEGACY_UPDATE_MANIFEST_URL = "$REPOSITORY/releases/latest/download/updates-v1.json"
 private const val BASE_PACKAGE = "io.github.alexanderwilhelmsenberg.modular"

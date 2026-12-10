@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "moduleId": "io.github.alexanderwilhelmsenberg.modular.calendar",
+  "moduleVersion": "0.1.0",
+  "displayName": "Agenda",
+  "description": "Opt-in agenda blocks from calendars picked on this device.",
+  "coreProtocol": {
+    "min": 4,
+    "max": 4
+  },
+  "providedCapabilities": [
+    "modular.workspace.glance/v1"
+  ],
+  "requestedCoreCapabilities": [],
+  "instanceConfiguration": {
+    "schemaVersion": 1,
+    "fields": []
+  },
+  "managementActivity": ".CalendarActivity"
+}

@@ -52,6 +52,8 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContrac
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.apps.*
@@ -165,6 +167,13 @@ internal fun OrganizationHomeScreen(
     val vertical = remember { WorkspaceVerticalState(savedAppsOpen) }
     var observedWorkspaceResetToken by rememberSaveable { mutableIntStateOf(homeResetToken) }
     var viewportHeight by remember { mutableIntStateOf(0) }
+    var workspaceTopPx by remember { mutableIntStateOf(0) }
+    val horizontalHinge = drawerHinge?.takeUnless { it.vertical }
+    val paneInsets = with(density) {
+        drawerVerticalInsets(viewportHeight.toDp(),
+            horizontalHinge?.let { (it.topPx - workspaceTopPx).toDp() },
+            horizontalHinge?.let { (it.bottomPx - workspaceTopPx).toDp() })
+    }
     var pointerActive by remember { mutableStateOf(false) }
     var routeDragToHome by remember { mutableStateOf(false) }
     var routeDragToApps by remember { mutableStateOf(false) }
@@ -414,6 +423,7 @@ internal fun OrganizationHomeScreen(
         .focusable(enabled = pageName == "home").clipToBounds()
         .background(if (wallpaperMode) Color.Transparent else MaterialTheme.colorScheme.background)
         .onSizeChanged { viewportHeight = it.height }
+        .onGloballyPositioned { if (horizontalHinge != null) workspaceTopPx = it.positionInWindow().y.roundToInt() }
         .then(if (workspaceMode) Modifier.nestedScroll(connection).pointerInput(workspaceGesturesEnabled) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -555,7 +565,8 @@ internal fun OrganizationHomeScreen(
                         onEditingChange = { editingWidgetGrid = it },
                         pageActive = pageName == pageKey,
                         clockActive = pageName == pageKey && vertical.progress < 1f,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(top = paneInsets.top, bottom = paneInsets.bottom),
+                        alphabetSide = drawerPreferences.alphabetSide,
                     )
                 } else HomeScreen(
                     catalog = catalog.copy(apps = apps),
@@ -608,7 +619,8 @@ internal fun OrganizationHomeScreen(
         if (workspaceMode && workspacePage && sorter == null) {
             Box(Modifier.fillMaxSize().clipToBounds()
                 .offset { IntOffset(0, ((1f - vertical.progress) * viewportHeight).roundToInt()) }
-                .testTag("workspace-all-apps").then(hiddenSearchSemantics)) {
+                .testTag("workspace-all-apps").then(hiddenSearchSemantics)
+                .padding(top = paneInsets.top, bottom = paneInsets.bottom)) {
                 LauncherPages(
                     snapshot = snapshot,
                     pageSequence = snapshot.drawerSurfacePages(),
@@ -685,7 +697,7 @@ internal fun OrganizationHomeScreen(
                             alphabetSide = drawerPreferences.alphabetSide,
                             reserveAlphabetGutter = true,
                             twoColumnDrawer = drawerPreferences.twoColumns,
-                            drawerHinge = drawerHinge,
+                            drawerHinge = drawerHinge?.takeIf { it.vertical },
                         )
                     },
                 )
@@ -732,11 +744,11 @@ internal fun OrganizationHomeScreen(
                 currentSection = selectedRailSection.takeIf { selectedRailPage == drawerPageName },
                 modifier = Modifier.align(if (drawerPreferences.alphabetSide == AlphabetSide.LEFT)
                     AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
-                    .navigationBarsPadding().padding(bottom = 72.dp),
+                    .navigationBarsPadding().padding(top = paneInsets.top, bottom = maxOf(72.dp, paneInsets.bottom)),
             )
             val focusRequester = remember { FocusRequester() }
             val keyboardHandler by rememberUpdatedState<(KeyEvent) -> Boolean>({ event ->
-                if (editingWidgetGrid || showAppPopup != null || editPopup != null || shortcutApp != null ||
+                if (editingWidgetGrid || moduleInteractionActive || showAppPopup != null || editPopup != null || shortcutApp != null ||
                     searchAppAction != null || openFolderId != null || organizeApp != null ||
                     folderAction != null || categoryMembers != null || editingFolderId != null || setupSorter) {
                     false
@@ -878,7 +890,8 @@ internal fun OrganizationHomeScreen(
                 focusManager.clearFocus()
             }
             if (searchVisible) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)
+                .statusBarsPadding().navigationBarsPadding().imePadding()
+                .padding(top = paneInsets.top, bottom = maxOf(64.dp, paneInsets.bottom))
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }) {
                 if (scoped != null) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

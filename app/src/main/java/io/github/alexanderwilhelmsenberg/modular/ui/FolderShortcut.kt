@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 
@@ -30,6 +31,7 @@ internal fun FolderShortcut(
     onEdit: (FolderDefinition) -> Unit,
     onPress: (Boolean) -> Unit,
     onBounds: (String, IntRect) -> Unit,
+    trailingLabelPadding: Dp = 52.dp,
 ) {
     val interactions = remember(folder.id) { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
@@ -50,7 +52,7 @@ internal fun FolderShortcut(
             Spacer(Modifier.width(start))
             FolderIconImage(folder.iconId, Modifier.size(40.dp).padding(4.dp), foreground)
             Spacer(Modifier.width(labelStart - start - 40.dp))
-            Text(folder.name, Modifier.weight(1f).padding(end = 52.dp), color = foreground,
+            Text(folder.name, Modifier.weight(1f).padding(end = trailingLabelPadding), color = foreground,
                 fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

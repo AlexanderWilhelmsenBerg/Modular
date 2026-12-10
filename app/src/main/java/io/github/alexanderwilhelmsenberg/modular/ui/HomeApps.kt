@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -64,6 +65,7 @@ internal fun HomeAppRow(
     onRenameApp: ((LaunchableApp) -> Unit)? = null,
     onHideApp: ((LaunchableApp) -> Unit)? = null,
     onOrganizeApp: ((LaunchableApp) -> Unit)? = null,
+    trailingLabelPadding: Dp = 52.dp,
     onClick: () -> Unit,
 ) {
     var menuOpen by remember(app.key) { mutableStateOf(false) }
@@ -119,7 +121,7 @@ internal fun HomeAppRow(
                         Icon(painterResource(R.drawable.ic_app_action_info), "Open ${app.label} pop-up",
                             modifier = Modifier.size(18.dp), tint = foreground)
                     }
-                } else Spacer(Modifier.width(52.dp))
+                } else Spacer(Modifier.width(trailingLabelPadding))
             }
         }
     }

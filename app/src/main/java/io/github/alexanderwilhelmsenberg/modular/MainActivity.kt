@@ -375,8 +375,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val windowLayout by windowLayouts.collectAsState(initial = null)
                 val drawerHinge = windowLayout?.displayFeatures?.filterIsInstance<FoldingFeature>()
-                    ?.firstOrNull { it.isSeparating && it.orientation == FoldingFeature.Orientation.VERTICAL }
-                    ?.bounds?.let { DrawerHinge(it.left, it.right) }
+                    ?.firstOrNull { it.isSeparating }?.let { feature ->
+                        val bounds = feature.bounds
+                        DrawerHinge(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                            vertical = feature.orientation == FoldingFeature.Orientation.VERTICAL)
+                    }
                 val appearanceTheme by appearanceStore.theme.collectAsState(initial = initialTheme)
                 val appearanceError by appearanceStore.error.collectAsState()
                 val homeAppearance by appearanceStore.settings.collectAsState(initial = initialHomeAppearance)

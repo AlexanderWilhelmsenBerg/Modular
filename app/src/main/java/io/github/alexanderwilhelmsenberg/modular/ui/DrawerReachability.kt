@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +36,25 @@ internal data class DrawerPreferences(
     }
 }
 
-/** Vertical separating features use physical window coordinates. */
-data class DrawerHinge(val leftPx: Int, val rightPx: Int)
+/** A separating feature in physical window coordinates. */
+data class DrawerHinge(
+    val leftPx: Int,
+    val topPx: Int,
+    val rightPx: Int,
+    val bottomPx: Int,
+    val vertical: Boolean,
+)
+
+internal data class DrawerVerticalInsets(val top: Dp = 0.dp, val bottom: Dp = 0.dp)
+
+internal fun drawerVerticalInsets(height: Dp, hingeTop: Dp?, hingeBottom: Dp?): DrawerVerticalInsets {
+    if (hingeTop == null || hingeBottom == null ||
+        hingeBottom < 0.dp || hingeTop > height || hingeBottom < hingeTop) return DrawerVerticalInsets()
+    val above = hingeTop.coerceIn(0.dp, height)
+    val below = height - hingeBottom.coerceIn(0.dp, height)
+    return if (above >= below) DrawerVerticalInsets(bottom = height - above)
+    else DrawerVerticalInsets(top = height - below)
+}
 internal data class DrawerLane(val left: Dp, val width: Dp)
 internal data class DrawerGeometry(
     val left: DrawerLane,
@@ -66,9 +84,9 @@ internal fun drawerGeometry(
         return DrawerLane(start + (end - start - size) / 2, size)
     }
     val wide = twoColumns && fontScale <= 1.35f && right - left >= minimumWideWidth
-    if (hingeStart != null && hingeEnd != null && hingeStart >= left && hingeEnd <= right && hingeEnd >= hingeStart) {
-        val first = centered(left, hingeStart, 600.dp)
-        val second = centered(hingeEnd, right, 600.dp)
+    if (hingeStart != null && hingeEnd != null && hingeStart <= right && hingeEnd >= left && hingeEnd >= hingeStart) {
+        val first = centered(left, hingeStart.coerceIn(left, right), 600.dp)
+        val second = centered(hingeEnd.coerceIn(left, right), right, 600.dp)
         if (wide && first.width >= minimumPaneWidth && second.width >= minimumPaneWidth)
             return DrawerGeometry(first, second)
         return DrawerGeometry(maxOf(first, second, compareBy(DrawerLane::width)))
@@ -116,6 +134,7 @@ internal fun DrawerReachabilitySettings(
         "Wide app drawer", if (preferences.twoColumns) "Two columns on wide screens" else "Centered list",
         SettingsIcon.APPS, Modifier.testTag("wide-drawer-setting"),
         onClick = { onChange(preferences.copy(twoColumns = !preferences.twoColumns)) },
+        trailing = { Switch(checked = preferences.twoColumns, onCheckedChange = null) },
     )
     if (options) AlertDialog(
         onDismissRequest = { options = false },

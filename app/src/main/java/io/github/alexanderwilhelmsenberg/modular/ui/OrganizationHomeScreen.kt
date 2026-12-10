@@ -118,6 +118,8 @@ internal fun OrganizationHomeScreen(
         Result.failure(IllegalStateException("Widget removal is unavailable"))
     },
     onWidgetSurfaceVisible: (Boolean) -> Unit = {},
+    onVisibleGlancePage: (String?) -> Unit = {},
+    glanceContent: @Composable (String, Boolean) -> Unit = { _, _ -> },
     onAddWidget: (String) -> Unit = {},
     onEditWorkspace: (String) -> Unit = {},
     onOpenWorkspaceAdvanced: (String) -> Unit = onEditWorkspace,
@@ -186,8 +188,13 @@ internal fun OrganizationHomeScreen(
     val widgetSurfaceVisible = workspaceMode && workspacePage && vertical.progress < 1f && !searchVisible
     val currentWidgetVisibilityCallback by rememberUpdatedState(onWidgetSurfaceVisible)
     SideEffect { onWidgetSurfaceVisible(widgetSurfaceVisible) }
+    val visibleGlancePage = pageName.takeIf {
+        widgetSurfaceVisible && (it == "home" || it.startsWith("widget:"))
+    }
+    val currentGlanceCallback by rememberUpdatedState(onVisibleGlancePage)
+    SideEffect { currentGlanceCallback(visibleGlancePage) }
     DisposableEffect(Unit) {
-        onDispose { currentWidgetVisibilityCallback(false) }
+        onDispose { currentWidgetVisibilityCallback(false); currentGlanceCallback(null) }
     }
     val workspaceGesturesEnabled = workspaceMode && workspacePage && !searchVisible && searchQuery.isBlank() &&
         sorterController == null && !editingSearch && !editingWidgetGrid && !moduleInteractionActive
@@ -513,6 +520,7 @@ internal fun OrganizationHomeScreen(
                     WorkspaceHome(
                         pageId = pageKey,
                         pageTitle = widgetPage?.name,
+                        glanceContent = { glanceContent(pageKey, visibleGlancePage == pageKey) },
                         preferences = snapshot.workspacePreferences,
                         widgets = snapshot.widgets,
                         canFitHalfWidget = canFitHalfWidget,

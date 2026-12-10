@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "moduleId": "io.github.alexanderwilhelmsenberg.modular.weather",
+  "moduleVersion": "0.1.0",
+  "displayName": "Weather",
+  "description": "Forecast blocks from a place selected by the user.",
+  "coreProtocol": {
+    "min": 4,
+    "max": 4
+  },
+  "providedCapabilities": [
+    "modular.workspace.glance/v1"
+  ],
+  "requestedCoreCapabilities": [],
+  "instanceConfiguration": {
+    "schemaVersion": 1,
+    "fields": []
+  },
+  "managementActivity": ".WeatherActivity"
+}

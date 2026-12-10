@@ -107,6 +107,9 @@ import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceSettingsUi
 import io.github.alexanderwilhelmsenberg.modular.ui.HomeGridSettingsUi
 import io.github.alexanderwilhelmsenberg.modular.ui.ListeningAppsSettings
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
+import io.github.alexanderwilhelmsenberg.modular.capabilities.WorkspaceGlances
+import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceBlocks
+import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlancePicker
 import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningAppsProjector
 import io.github.alexanderwilhelmsenberg.modular.widgets.rememberWorkspaceWidgetController
 import io.github.alexanderwilhelmsenberg.modular.widgets.WorkspaceWidgetTile
@@ -446,6 +449,21 @@ class MainActivity : ComponentActivity() {
                     val instances by instanceStore.instances.collectAsState()
                     val compositionState by compositionStore.state.collectAsState()
                     val availableRoutes by capabilityRouter.routes.collectAsState()
+                    val glances = remember { WorkspaceGlances(this@MainActivity, capabilityRouter) }
+                    val glancePlacements by glances.placements.collectAsState()
+                    val glanceLifecycle by lifecycle.currentStateFlow.collectAsState()
+                    val glanceForeground = !settingsVisible && glanceLifecycle.isAtLeast(Lifecycle.State.RESUMED)
+                    var glancePage by remember { mutableStateOf<String?>(null) }
+                    var glancePickerPage by rememberSaveable { mutableStateOf<String?>(null) }
+                    val glanceProviders = remember(modules, identityRevision) { glances.providers(modules) }
+                    val glanceComponents = remember(glanceForeground, glancePage, glancePlacements, modules, identityRevision) {
+                        glances.demandedComponents(glancePage.takeIf { glanceForeground }, modules)
+                    }
+                    LaunchedEffect(organizationSnapshot.workspacePages) {
+                        glances.retainPages(organizationSnapshot.workspacePages.mapTo(mutableSetOf(WorkspacePageId.HOME)) {
+                            WorkspacePageId.widget(it.id)
+                        })
+                    }
                     val contexts by contextManager.contexts.collectAsState()
                     val activeContext by contextManager.active.collectAsState()
                     var searchGrants by remember {
@@ -505,7 +523,7 @@ class MainActivity : ComponentActivity() {
                     // by its persisted context; the built-in launcher requires no module.
                     LaunchedEffect(settingsVisible, modules, activeContext.context, instances,
                         organizationSnapshot.modulePages, lastWorkspacePlacement,
-                        identityRevision, searching, searchGrants) {
+                        identityRevision, searching, searchGrants, glanceComponents) {
                         val providerIds = activeContext.context?.bindings.orEmpty().mapNotNull { binding ->
                             instances.firstOrNull { it.id == binding.instanceId }?.providerId
                         }.toSet()
@@ -537,7 +555,7 @@ class MainActivity : ComponentActivity() {
                                                         .getOrNull()?.key,
                                                 )
                                         })
-                            }.map { it.component }.toSet() + searchComponents,
+                            }.map { it.component }.toSet() + searchComponents + glanceComponents,
                         )
                     }
 
@@ -575,6 +593,13 @@ class MainActivity : ComponentActivity() {
                             val homeListState = rememberLazyListState()
                             OrganizationHomeScreen(
                                 workspaceMode = true,
+                                onVisibleGlancePage = { glancePage = it },
+                                glanceContent = { page, active ->
+                                    WorkspaceGlanceBlocks(glancePlacements.filter { it.page == page },
+                                        availableRoutes, glances, active && glanceForeground,
+                                        if (wallpaperActive) androidx.compose.ui.graphics.Color.White
+                                        else androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
+                                },
                                 onWidgetSurfaceVisible = { widgetSurfaceVisible = it },
                                 modulePageContent = { placement, active, onInteractionActiveChange, onNavigate ->
                                     val page = organizationSnapshot.modulePages.firstOrNull { it.placementId == placement }
@@ -620,7 +645,11 @@ class MainActivity : ComponentActivity() {
                                 widgetLayoutLimits = widgetController::layoutLimits,
                                 onSaveWidgetGrid = widgetController::saveWidgetGrid,
                                 onRemoveWidget = widgetController::removeWidgetAndAwait,
-                                onAddWidget = widgetController::addWidget,
+                                onAddWidget = { page ->
+                                    if (glanceProviders.isEmpty() && glancePlacements.none { it.page == page })
+                                        widgetController.addWidget(page)
+                                    else glancePickerPage = page
+                                },
                                 onEditWorkspace = { pageId ->
                                     workspacePageToEdit = pageId
                                     workspaceAdvancedRequested = false
@@ -1005,6 +1034,17 @@ class MainActivity : ComponentActivity() {
                             onRefreshApps = appRepository::refresh,
                             onActivateContext = ::activateContext,
                             onDeactivateContext = ::deactivateContext,
+                        )
+                    }
+                    glancePickerPage?.let { page ->
+                        WorkspaceGlancePicker(
+                            providers = glanceProviders,
+                            placements = glancePlacements.filter { it.page == page },
+                            onAdd = { glances.add(page, it) },
+                            onRemove = glances::remove,
+                            onReorder = glances::reorder,
+                            onAndroidWidgets = { glancePickerPage = null; widgetController.addWidget(page) },
+                            onDismiss = { glancePickerPage = null },
                         )
                     }
                     if (backupState.busy) {

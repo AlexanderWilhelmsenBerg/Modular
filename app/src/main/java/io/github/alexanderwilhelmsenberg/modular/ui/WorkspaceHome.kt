@@ -87,6 +87,7 @@ import kotlin.math.roundToInt
 internal fun WorkspaceHome(
     pageId: String,
     pageTitle: String?,
+    glanceContent: @Composable () -> Unit = {},
     preferences: WorkspacePreferences,
     widgets: List<WorkspaceWidget>,
     widgetContent: @Composable (WorkspaceWidget, () -> Unit) -> Unit,
@@ -223,6 +224,8 @@ internal fun WorkspaceHome(
                 style = MaterialTheme.typography.titleLarge, color = foreground)
         }
         sectionOrder.forEach { section ->
+            if (section == sectionOrder.firstOrNull { it == WorkspaceSection.WIDGETS || it == WorkspaceSection.LISTENING })
+                item(key = "workspace-glance") { glanceContent() }
             when (section) {
                 WorkspaceSection.CLOCK -> if (preferences.showClock || preferences.showDate || preferences.showBattery) {
                     item(key = "workspace-clock") {
@@ -303,6 +306,8 @@ internal fun WorkspaceHome(
                 }
             }
         }
+        if (WorkspaceSection.WIDGETS !in sectionOrder && WorkspaceSection.LISTENING !in sectionOrder)
+            item(key = "workspace-glance") { glanceContent() }
     }
     if (sheetOpen) HomeActionsSheet(
         onDismiss = { sheetOpen = false; pendingWidgetId = null },

@@ -31,3 +31,5 @@ include(":test-launcher-app")
 
 // Independently signed add-on used only by framework acceptance tests.
 include(":test-community-module")
+
+include(":addon-calendar", ":addon-weather")

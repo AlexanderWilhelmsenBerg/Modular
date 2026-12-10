@@ -4,10 +4,12 @@
         <exclude domain="file" path="datastore/core_most_used_local_history.preferences_pb" />
         <exclude domain="sharedpref" path="workspace_widget_stage_v1.xml" />
         <exclude domain="sharedpref" path="launcher_search.xml" />
+        <exclude domain="sharedpref" path="workspace-glances.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/core_most_used_local_history.preferences_pb" />
         <exclude domain="sharedpref" path="workspace_widget_stage_v1.xml" />
         <exclude domain="sharedpref" path="launcher_search.xml" />
+        <exclude domain="sharedpref" path="workspace-glances.xml" />
     </device-transfer>
 </data-extraction-rules>

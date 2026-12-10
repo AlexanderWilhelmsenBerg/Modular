@@ -258,7 +258,7 @@ class OrganizationStoreTest {
         val key = "organization_json_v1"
         val saved = Json.parseToJsonElement(requireNotNull(memory.raw(key))) as JsonObject
         val versionOne = JsonObject(saved.filterKeys { it !in setOf(
-            "workspacePages", "workspacePreferences", "widgets", "listeningPreferences") } +
+            "workspacePages", "workspacePreferences", "widgets", "listeningPreferences", "widgetSlots") } +
             ("version" to JsonPrimitive(1))).toString()
         memory.setRaw(key, JsonObject((Json.parseToJsonElement(versionOne) as JsonObject)
             .filterKeys { it != "version" }).toString())
@@ -272,7 +272,7 @@ class OrganizationStoreTest {
         migrated.update(OrganizationBatch(listOf(
             OrganizationEdit.SetWorkspacePreferences(WorkspacePreferences(showBattery = true)),
         ))).getOrThrow()
-        assertTrue(requireNotNull(memory.raw(key)).contains("\"version\":2"))
+        assertTrue(requireNotNull(memory.raw(key)).contains("\"version\":3"))
         assertTrue(OrganizationStore(memory).currentSnapshot().workspacePreferences.showBattery)
     }
 
@@ -527,7 +527,7 @@ class OrganizationStoreTest {
         store.update(OrganizationBatch(listOf(OrganizationEdit.SetCategoriesEnabled(true)))).getOrThrow()
         val good = store.currentSnapshot()
         val raw = requireNotNull(memory.raw("organization_json_v1"))
-        val unsupported = raw.replace("\"version\":2", "\"version\":99")
+        val unsupported = raw.replace("\"version\":3", "\"version\":99")
         memory.setRaw("organization_json_v1", unsupported)
         assertTrue(store.update(OrganizationBatch(listOf(
             OrganizationEdit.SetWorkspacePreferences(WorkspacePreferences(showBattery = true)),

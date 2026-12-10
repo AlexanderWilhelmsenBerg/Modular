@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +50,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
@@ -287,9 +291,12 @@ private fun ThemeStudioPreview(draft: ThemePreset) {
 
 @Composable
 private fun StudioSwitch(label: String, enabledValue: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(enabledValue, enabled = enabled, role = Role.Switch, onValueChange = change)
+        .testTag("theme-toggle:${label.lowercase()}"),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        Switch(enabledValue, change, enabled = enabled, modifier = Modifier.testTag("theme-toggle:${label.lowercase()}"))
+        Switch(enabledValue, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -299,7 +306,10 @@ private fun <T> ChoiceRow(label: String, values: List<Pair<String, T>>, selected
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(0.4f))
         Box(Modifier.weight(0.6f), contentAlignment = Alignment.CenterEnd) {
-            TextButton(onClick = { expanded = true }, enabled = values.isNotEmpty()) { Text(selected, maxLines = 2) }
+            TextButton(onClick = { expanded = true }, enabled = values.isNotEmpty(),
+                modifier = Modifier.semantics { contentDescription = "$label, $selected" }) {
+                Text(selected, maxLines = 2)
+            }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 values.forEach { (name, value) -> DropdownMenuItem(text = { Text(name) }, onClick = { expanded = false; pick(value) }) }
             }

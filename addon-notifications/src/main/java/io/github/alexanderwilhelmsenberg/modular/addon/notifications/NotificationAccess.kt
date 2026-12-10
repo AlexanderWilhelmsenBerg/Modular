@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Process
 import android.os.UserManager
 import android.service.notification.NotificationListenerService
@@ -51,6 +52,7 @@ internal object NotificationAccess {
 
     fun isUnlocked(context: Context): Boolean =
         context.getSystemService(UserManager::class.java).isUserUnlocked &&
+            context.getSystemService(PowerManager::class.java).isInteractive &&
             !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     fun available(context: Context): Boolean =
@@ -67,6 +69,11 @@ internal object NotificationAccess {
 
     fun disconnect(service: ModularNotificationListener) {
         if (listener === service) listener = null
+        invalidate()
+    }
+
+    fun allowedAppsChanged() {
+        listener?.reloadAllowed()
         invalidate()
     }
 
@@ -91,7 +98,10 @@ class ModularNotificationListener : NotificationListenerService() {
     private var generation = 0L
     private var receiverRegistered = false
     private val lockEvents = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) { NotificationAccess.invalidate() }
+        override fun onReceive(context: Context, intent: Intent) {
+            reloadAllowed()
+            NotificationAccess.invalidate()
+        }
     }
 
     override fun onCreate() {
@@ -108,13 +118,7 @@ class ModularNotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        synchronized(lock) {
-            records.clear()
-            replied.clear()
-            runCatching { activeNotifications }.getOrNull().orEmpty()
-                .asSequence().filter(::eligible).sortedByDescending { it.postTime }
-                .take(MAX_ACTIVE).forEach(::remember)
-        }
+        reloadAllowed()
         NotificationAccess.connect(this)
         DigestJob.schedule(this)
     }
@@ -139,7 +143,8 @@ class ModularNotificationListener : NotificationListenerService() {
         if (sbn != null) synchronized(lock) {
             replied.remove(sbn.key)
             records.remove(sbn.key)
-            remember(sbn)
+            if (NotificationAccess.isUnlocked(this) && sbn.packageName in NotificationPreferences(this).allowed)
+                remember(sbn)
         }
         NotificationAccess.invalidate()
     }
@@ -162,6 +167,21 @@ class ModularNotificationListener : NotificationListenerService() {
             replied.remove(oldest)
         }
         records[sbn.key] = LiveNotification(sbn, ++generation)
+    }
+
+    internal fun reloadAllowed() = synchronized(lock) {
+        if (!NotificationAccess.isUnlocked(this)) {
+            records.clear()
+            replied.clear()
+            return@synchronized
+        }
+        val allowed = NotificationPreferences(this).allowed
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty().asSequence()
+            .filter { it.packageName in allowed && eligible(it) }.sortedByDescending { it.postTime }
+            .take(MAX_ACTIVE).associateBy { it.key }
+        records.keys.retainAll(active.keys)
+        replied.retainAll(active.keys)
+        active.values.filterNot { it.key in records }.forEach(::remember)
     }
 
     internal fun current(allowed: Set<String>): List<LiveNotification> = synchronized(lock) {

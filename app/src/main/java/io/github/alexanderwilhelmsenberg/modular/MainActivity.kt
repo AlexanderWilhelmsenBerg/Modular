@@ -117,10 +117,12 @@ import io.github.alexanderwilhelmsenberg.modular.ui.ListeningAppsSettings
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.capabilities.WorkspaceGlances
 import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceBlocks
-import io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlancePicker
+import io.github.alexanderwilhelmsenberg.modular.ui.WidgetPickerGlances
 import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningAppsProjector
+import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetProviderPicker
 import io.github.alexanderwilhelmsenberg.modular.widgets.rememberWorkspaceWidgetController
 import io.github.alexanderwilhelmsenberg.modular.widgets.WorkspaceWidgetTile
+import io.github.alexanderwilhelmsenberg.modular.updates.WIDGET_ADDON_DOWNLOADS_URL
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateController
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateRepository
@@ -475,7 +477,6 @@ class MainActivity : ComponentActivity() {
                     val glanceLifecycle by lifecycle.currentStateFlow.collectAsState()
                     val glanceForeground = !settingsVisible && glanceLifecycle.isAtLeast(Lifecycle.State.RESUMED)
                     var glancePage by remember { mutableStateOf<String?>(null) }
-                    var glancePickerPage by rememberSaveable { mutableStateOf<String?>(null) }
                     val glanceProviders = remember(modules, identityRevision) { glances.providers(modules) }
                     val glanceComponents = remember(glanceForeground, glancePage, glancePlacements, modules, identityRevision) {
                         glances.demandedComponents(glancePage.takeIf { glanceForeground }, modules)
@@ -696,11 +697,7 @@ class MainActivity : ComponentActivity() {
                                 onSaveWidgetSlot = widgetController::saveSlotEdit,
                                 onSaveWidgetGrid = widgetController::saveWidgetGrid,
                                 onRemoveWidget = widgetController::removeWidgetAndAwait,
-                                onAddWidget = { page ->
-                                    if (glanceProviders.isEmpty() && glancePlacements.none { it.page == page })
-                                        widgetController.addWidget(page)
-                                    else glancePickerPage = page
-                                },
+                                onAddWidget = widgetController::addWidget,
                                 onEditWorkspace = { pageId ->
                                     workspacePageToEdit = pageId
                                     workspaceAdvancedRequested = false
@@ -1092,17 +1089,19 @@ class MainActivity : ComponentActivity() {
                             onDeactivateContext = ::deactivateContext,
                         )
                     }
-                    glancePickerPage?.let { page ->
-                        WorkspaceGlancePicker(
-                            providers = glanceProviders,
-                            placements = glancePlacements.filter { it.page == page },
-                            onAdd = { glances.add(page, it) },
-                            onRemove = glances::remove,
-                            onReorder = glances::reorder,
-                            onAndroidWidgets = { glancePickerPage = null; widgetController.addWidget(page) },
-                            onDismiss = { glancePickerPage = null },
-                        )
-                    }
+                    WidgetProviderPicker(
+                        controller = widgetController,
+                        glances = widgetController.workspacePickerPageId?.let { page ->
+                            WidgetPickerGlances(
+                                providers = glanceProviders,
+                                placements = glancePlacements.filter { it.page == page },
+                                onAdd = { glances.add(page, it) },
+                                onRemove = glances::remove,
+                                onReorder = glances::reorder,
+                                onGetAddons = { openInBrowser(Uri.parse(WIDGET_ADDON_DOWNLOADS_URL)) },
+                            )
+                        },
+                    )
                     if (backupState.busy) {
                         AlertDialog(
                             onDismissRequest = {},
@@ -1213,6 +1212,10 @@ class MainActivity : ComponentActivity() {
     private fun searchWeb(query: String) {
         val uri = Uri.Builder().scheme("https").authority("www.google.com").path("/search")
             .appendQueryParameter("q", query).build()
+        openInBrowser(uri)
+    }
+
+    private fun openInBrowser(uri: Uri) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, uri))
         } catch (_: ActivityNotFoundException) {

@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -181,40 +180,61 @@ private fun GlanceIcon(icon: Icon, color: Color, modifier: Modifier) {
     }
 }
 
-@Composable
-internal fun WorkspaceGlancePicker(
-    providers: List<GlanceProvider>,
-    placements: List<GlancePlacement>,
-    onAdd: (GlanceProvider) -> Unit,
-    onRemove: (GlancePlacement) -> Unit,
-    onReorder: (GlancePlacement, Int) -> Unit,
-    onAndroidWidgets: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val selected = placements.map { it.provider.component }.toSet()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add widget") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                TextButton(onClick = onAndroidWidgets) { Text("Android widgets") }
-                providers.filterNot { it.component in selected }.forEach { provider ->
-                    TextButton(onClick = { onAdd(provider) }, enabled = placements.size < 4,
-                        modifier = Modifier.testTag("glance-add:${provider.providerId}")) {
-                        Text("Add ${provider.label}")
-                    }
-                }
-                placements.forEachIndexed { index, placement ->
-                    Text(placement.provider.label, modifier = Modifier.padding(start = 12.dp, top = 8.dp),
-                        style = MaterialTheme.typography.titleSmall)
-                    Row {
-                        TextButton(enabled = index > 0, onClick = { onReorder(placement, -1) }) { Text("Move up") }
-                        TextButton(enabled = index < placements.lastIndex, onClick = { onReorder(placement, 1) }) { Text("Move down") }
-                        TextButton(onClick = { onRemove(placement) }) { Text("Remove") }
-                    }
-                }
+internal class WidgetPickerGlances(
+    val providers: List<GlanceProvider>,
+    val placements: List<GlancePlacement>,
+    val onAdd: (GlanceProvider) -> Unit,
+    val onRemove: (GlancePlacement) -> Unit,
+    val onReorder: (GlancePlacement, Int) -> Unit,
+    val onGetAddons: () -> Unit,
+)
+
+private val homeWidgetNames = mapOf(
+    "io.github.alexanderwilhelmsenberg.modular.calendar" to "Agenda Calendar",
+    "io.github.alexanderwilhelmsenberg.modular.weather" to "Weather Forecast",
+    "modular.addon.notifications" to "Notifications & Media Now Playing",
+)
+
+internal fun LazyListScope.workspaceGlanceChoices(glances: WidgetPickerGlances, query: String): Boolean {
+    val selected = glances.placements.map { it.provider.component }.toSet()
+    fun matches(provider: GlanceProvider): Boolean = searchText(
+        "${provider.label} ${provider.component.packageName} ${homeWidgetNames[provider.providerId].orEmpty()}"
+    ).contains(query)
+    val placements = glances.placements.filter { matches(it.provider) }
+    val available = glances.providers.filter { it.component !in selected && matches(it) }
+    val discoveredIds = glances.providers.mapTo(mutableSetOf(), GlanceProvider::providerId)
+    val showInstall = homeWidgetNames.any { (id, names) -> id !in discoveredIds && searchText(names).contains(query) }
+
+    if (placements.isNotEmpty()) {
+        item(key = "glance-placed-heading") {
+            Text("On this page", style = MaterialTheme.typography.titleSmall)
+        }
+        items(placements, key = { "placed:${it.provider.component.flattenToString()}" }) { placement ->
+            val index = glances.placements.indexOf(placement)
+            Text(placement.provider.label, style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(enabled = index > 0, onClick = { glances.onReorder(placement, -1) }) { Text("Move up") }
+                TextButton(enabled = index < glances.placements.lastIndex,
+                    onClick = { glances.onReorder(placement, 1) }) { Text("Move down") }
+                TextButton(onClick = { glances.onRemove(placement) }) { Text("Remove") }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+    }
+    if (available.isNotEmpty() || showInstall) {
+        item(key = "glance-available-heading") {
+            Text("Modular widgets", style = MaterialTheme.typography.titleSmall)
+        }
+        items(available, key = { "add:${it.component.flattenToString()}" }) { provider ->
+            TextButton(onClick = { glances.onAdd(provider) }, enabled = glances.placements.size < 4,
+                modifier = Modifier.testTag("glance-add:${provider.providerId}")) {
+                Text("Add ${provider.label}")
+            }
+        }
+        if (showInstall) {
+            item(key = "get-widget-addons") {
+                TextButton(onClick = glances.onGetAddons) { Text("Get widget add-ons") }
+            }
+        }
+    }
+    return placements.isNotEmpty() || available.isNotEmpty() || showInstall
 }

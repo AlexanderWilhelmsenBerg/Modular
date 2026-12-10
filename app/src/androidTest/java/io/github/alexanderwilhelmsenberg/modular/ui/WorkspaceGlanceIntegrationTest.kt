@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -43,6 +45,13 @@ class WorkspaceGlanceIntegrationTest {
         openPicker()
         val addTag = "glance-add:$providerId"
         rule.waitUntil(15_000) { rule.onAllNodesWithTag(addTag).fetchSemanticsNodes().isNotEmpty() }
+
+        val search = rule.onNodeWithTag("widget-picker-search")
+        search.performTextInput("no such widget")
+        rule.onNodeWithText("No matching widgets.").assertIsDisplayed()
+        search.performTextClearance()
+        search.performTextInput("CALENDAR")
+        rule.onNodeWithTag("glance-add:io.github.alexanderwilhelmsenberg.modular.weather").assertDoesNotExist()
         rule.onNodeWithTag(addTag).performClick()
         rule.onNodeWithText("Done").performClick()
         rule.waitUntil(18_000) { rule.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }

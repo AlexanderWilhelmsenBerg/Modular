@@ -16,6 +16,7 @@ on:
           - proxmox-only
           - calendar-only
           - weather-only
+          - notifications-only
           - core-and-files
           - files-only
           - most-used-only
@@ -109,7 +110,7 @@ jobs:
               ;;
             most-used-only) "${verify[@]}" --official-module addon-most-used ;;
             home-assistant-only|proxmox-only) "${verify[@]}" --dashboard-only "${BUILD_TARGET%-only}" ;;
-            calendar-only|weather-only) "${verify[@]}" --official-module "addon-${BUILD_TARGET%-only}" ;;
+            calendar-only|weather-only|notifications-only) "${verify[@]}" --official-module "addon-${BUILD_TARGET%-only}" ;;
             add-ons) "${verify[@]}" --add-ons-only ;;
             home-screens) "${verify[@]}" --core-only --include-files --include-home-addons ;;
             files-only) "${verify[@]}" --files-only ;;
@@ -185,15 +186,17 @@ jobs:
             addon-proxmox/build/outputs/apk/*/*.apk
             addon-calendar/build/outputs/apk/*/*.apk
             addon-weather/build/outputs/apk/*/*.apk
+            addon-notifications/build/outputs/apk/*/*.apk
           if-no-files-found: error
       - name: Upload selected feature add-on APKs
-        if: ${{ contains(fromJSON('["calendar-only","weather-only"]'), inputs.build_target) }}
+        if: ${{ contains(fromJSON('["calendar-only","weather-only","notifications-only"]'), inputs.build_target) }}
         uses: actions/upload-artifact@v4
         with:
           name: modular-feature-addon
           path: |
             addon-calendar/build/outputs/apk/*/*.apk
             addon-weather/build/outputs/apk/*/*.apk
+            addon-notifications/build/outputs/apk/*/*.apk
           if-no-files-found: error
       - name: Upload Most Used APKs
         if: ${{ inputs.build_target == 'most-used-only' }}

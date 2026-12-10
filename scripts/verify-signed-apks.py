@@ -35,6 +35,7 @@ DASHBOARD_MODULES = {
 FEATURE_MODULES = {
     "addon-calendar": "io.github.alexanderwilhelmsenberg.modular.addon.calendar",
     "addon-weather": "io.github.alexanderwilhelmsenberg.modular.addon.weather",
+    "addon-notifications": "io.github.alexanderwilhelmsenberg.modular.addon.notifications",
 }
 
 def selected_variants(channel):

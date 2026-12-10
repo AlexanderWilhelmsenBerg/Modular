@@ -37,6 +37,7 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.HomeBackground
 import io.github.alexanderwilhelmsenberg.modular.appearance.applyHomeWindowAppearance
 import io.github.alexanderwilhelmsenberg.modular.capabilities.FeaturedAppsClient
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherNotificationsClient
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
 import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.home.HomeFeaturedController
@@ -464,6 +465,16 @@ class MainActivity : ComponentActivity() {
                             WorkspacePageId.widget(it.id)
                         })
                     }
+                    val notificationClient = remember { LauncherNotificationsClient(this@MainActivity, capabilityRouter) }
+                    val notificationRoute = availableRoutes.firstOrNull { route ->
+                        val providerPackage = route.component?.packageName
+                        route.capability == StandardCapabilities.NotificationPreview && providerPackage != null &&
+                            packageManager.checkSignatures(packageName, providerPackage) == PackageManager.SIGNATURE_MATCH
+                    }
+                    val notificationProfile = remember {
+                        getSystemService(android.os.UserManager::class.java)
+                            .getSerialNumberForUser(android.os.Process.myUserHandle())
+                    }
                     val contexts by contextManager.contexts.collectAsState()
                     val activeContext by contextManager.active.collectAsState()
                     var searchGrants by remember {
@@ -543,6 +554,12 @@ class MainActivity : ComponentActivity() {
                                     modulePageIdentityResolver.resolve(module.component.packageName).getOrNull()
                                         ?.let { it.key + componentKey in searchGrants } == true
                             }.map { it.component }.toSet() else emptySet()
+                        val notificationComponents = modules.asSequence().filter { module ->
+                            module.enabled && StandardCapabilities.NotificationPreview.wireValue in
+                                module.descriptor?.providedCapabilities.orEmpty() &&
+                                packageManager.checkSignatures(packageName, module.component.packageName) ==
+                                PackageManager.SIGNATURE_MATCH
+                        }.map { it.component }.toSet()
                         moduleRegistry.setConnectionDemand(
                             if (settingsVisible) null else modules.filter { module ->
                                 (module.moduleId ?: moduleRegistry.managementStore.knownProviderId(module.component)) in providerIds
@@ -555,7 +572,7 @@ class MainActivity : ComponentActivity() {
                                                         .getOrNull()?.key,
                                                 )
                                         })
-                            }.map { it.component }.toSet() + searchComponents + glanceComponents,
+                            }.map { it.component }.toSet() + searchComponents + glanceComponents + notificationComponents,
                         )
                     }
 
@@ -592,6 +609,9 @@ class MainActivity : ComponentActivity() {
                         key(homeIntentGeneration) {
                             val homeListState = rememberLazyListState()
                             OrganizationHomeScreen(
+                                notificationClient = notificationClient,
+                                notificationRoute = notificationRoute,
+                                notificationProfile = notificationProfile,
                                 workspaceMode = true,
                                 onVisibleGlancePage = { glancePage = it },
                                 glanceContent = { page, active ->

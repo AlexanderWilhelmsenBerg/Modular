@@ -7,6 +7,7 @@ object StandardCapabilities {
     val AppsSort = CapabilityId("modular.apps.sort", 1)
     val AppsFeatured = CapabilityId("modular.apps.featured", 1)
     val LauncherSearch = CapabilityId("modular.launcher.search", 1)
+    val NotificationPreview = CapabilityId("modular.launcher.notifications", 1)
     /** @deprecated Use [WorkspaceSurface] for independently rendered module UI. */
     @Deprecated("Use WorkspaceSurface")
     val WorkspacePage = CapabilityId("modular.workspace.page", 1)

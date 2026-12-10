@@ -21,7 +21,7 @@ fun glanceActivityIntent(context: Context, requestCode: Int, intent: Intent): Pe
             ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
         ).toBundle()
     } else null
-    return PendingIntent.getActivity(context, requestCode, intent,
+    return PendingIntent.getActivity(context, requestCode, Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT, options)
 }
 

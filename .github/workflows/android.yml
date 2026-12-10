@@ -54,6 +54,7 @@ jobs:
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > glance-device.log
             cat glance-device.log
+            adb logcat -d -s WorkspaceGlance:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
             grep -Eq '^OK \([0-9]+ tests?\)' glance-device.log
       - uses: actions/upload-artifact@v4
         if: always()

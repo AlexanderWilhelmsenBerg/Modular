@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
@@ -79,13 +80,15 @@ class NotificationsActivity : Activity() {
         }
         fun chooseHour(start: Boolean) {
             val digest = prefs.digest
-            TimePickerDialog(this, { _, hour, _ ->
-                prefs.setDigest(if (start) digest.copy(startQuietHour = hour) else digest.copy(endQuietHour = hour))
+            val minute = if (start) digest.quietStartMinute else digest.quietEndMinute
+            TimePickerDialog(this, { _, hour, minuteOfHour ->
+                val selection = hour * 60 + minuteOfHour
+                prefs.setDigest(if (start) digest.copy(quietStartMinute = selection) else digest.copy(quietEndMinute = selection))
                 render()
-            }, if (start) digest.startQuietHour else digest.endQuietHour, 0, true).show()
+            }, minute / 60, minute % 60, true).show()
         }
-        body.button("Quiet hours start · ${formatHour(prefs.digest.startQuietHour)}") { chooseHour(true) }
-        body.button("Quiet hours end · ${formatHour(prefs.digest.endQuietHour)}") { chooseHour(false) }
+        body.button("Quiet hours start · ${formatTime(prefs.digest.quietStartMinute)}") { chooseHour(true) }
+        body.button("Quiet hours end · ${formatTime(prefs.digest.quietEndMinute)}") { chooseHour(false) }
         body.heading("Allowed apps")
         body.text("Choose the apps that appear in previews, the inbox, the digest and Now Playing.")
         val appChoices = notificationColumn(0)
@@ -187,13 +190,49 @@ internal class NotificationInboxView(
             body.heading(context.applicationLabel(pkg))
             for (record in entries.take(16)) {
                 val line = record.publicText()?.take(160) ?: "Notification"
-                body.button("${time.format(Date(record.dateMillis))} · $line") {
+                val label = "${time.format(Date(record.dateMillis))} · $line"
+                val open = {
                     if (!sendNotificationIntent(context, detailIntent(context, record.ref))) {
                         Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
                     }
                 }
+                body.addView(InboxNotificationButton(context, if (record.value.isClearable) ({
+                    if (!NotificationAccess.dismiss(context, record.ref)) {
+                        Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
+                    }
+                }) else null).apply {
+                    text = label
+                    isAllCaps = false
+                    setOnClickListener { open() }
+                })
             }
         }
+    }
+}
+
+/** Horizontal drag dismisses a clearable row. Vertical movement remains available to the list. */
+private class InboxNotificationButton(context: Context, private val dismiss: (() -> Unit)?) : Button(context) {
+    private var startX = 0f
+    private var startY = 0f
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (dismiss != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { startX = event.x; startY = event.y }
+                MotionEvent.ACTION_UP -> {
+                    val horizontal = kotlin.math.abs(event.x - startX)
+                    val vertical = kotlin.math.abs(event.y - startY)
+                    if (horizontal >= 64 * resources.displayMetrics.density && horizontal > 1.5f * vertical) {
+                        val cancel = MotionEvent.obtain(event)
+                        try { cancel.action = MotionEvent.ACTION_CANCEL; super.onTouchEvent(cancel) }
+                        finally { cancel.recycle() }
+                        dismiss()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.onTouchEvent(event)
     }
 }
 
@@ -296,6 +335,8 @@ internal fun sendNotificationIntent(context: Context, intent: android.app.Pendin
     false
 } catch (_: ActivityNotFoundException) {
     false
+} catch (_: SecurityException) {
+    false
 }
 
 internal fun Context.notificationColumn(padding: Int = 20) =
@@ -325,4 +366,4 @@ private fun LinearLayout.toggle(value: String, checked: Boolean, update: (Boolea
     })
 }
 
-private fun formatHour(hour: Int): String = String.format(Locale.getDefault(), "%02d:00", hour)
+private fun formatTime(minute: Int): String = String.format(Locale.getDefault(), "%02d:%02d", minute / 60, minute % 60)

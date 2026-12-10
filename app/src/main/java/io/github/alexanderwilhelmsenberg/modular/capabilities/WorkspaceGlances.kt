@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.util.Log
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Snapshot
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
@@ -91,7 +92,10 @@ internal class WorkspaceGlances(
         val intent = action.getOrNull() ?: return isAllowed(placement, route)
         if (!isAllowed(placement, route) || intent.creatorPackage != placement.provider.component.packageName ||
             intent.creatorUserHandle != Process.myUserHandle() ||
-            Build.VERSION.SDK_INT >= 31 && (!intent.isActivity || !intent.isImmutable)) return false
+            Build.VERSION.SDK_INT >= 31 && (!intent.isActivity || !intent.isImmutable)) {
+            Log.d(TAG, "Glance detail does not match its authorized provider")
+            return false
+        }
         return runCatching {
             if (Build.VERSION.SDK_INT >= 34) {
                 val options = ActivityOptions.makeBasic()
@@ -101,7 +105,7 @@ internal class WorkspaceGlances(
             } else {
                 intent.send()
             }
-        }.isSuccess
+        }.onFailure { Log.d(TAG, "Glance detail launch failed: ${it.javaClass.simpleName}") }.isSuccess
     }
 
     private suspend fun <T> run(
@@ -118,10 +122,12 @@ internal class WorkspaceGlances(
                 call(IWorkspaceGlanceCapability.Stub.asInterface(binder))
             }.takeIf { isAllowed(placement, route) }
         } catch (_: TimeoutCancellationException) {
+            Log.d(TAG, "Glance request timed out")
             null
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            Log.d(TAG, "Glance request failed: ${failure.javaClass.simpleName}")
             null
         }
     }
@@ -166,6 +172,7 @@ internal class WorkspaceGlances(
     }
 
     private companion object {
+        const val TAG = "WorkspaceGlance"
         const val MAX_PER_PAGE = 4
     }
 }

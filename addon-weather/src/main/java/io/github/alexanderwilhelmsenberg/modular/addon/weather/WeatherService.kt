@@ -13,6 +13,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.BaseModuleService
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.GlanceEndpoint
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.ModuleInstanceContext
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.glanceActivityIntent
 import java.time.Instant
 
 class WeatherService : BaseModuleService() {
@@ -45,9 +46,8 @@ class WeatherService : BaseModuleService() {
 
             override fun perform(actionId: String): PendingIntent? {
                 if (actionId != "setup" && actionId != "open") return null
-                return PendingIntent.getActivity(this@WeatherService, 0,
-                    Intent(this@WeatherService, WeatherActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                return glanceActivityIntent(this@WeatherService, 0,
+                    Intent(this@WeatherService, WeatherActivity::class.java))
             }
         }
     }

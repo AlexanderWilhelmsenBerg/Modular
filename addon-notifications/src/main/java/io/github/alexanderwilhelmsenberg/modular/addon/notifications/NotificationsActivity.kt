@@ -208,9 +208,10 @@ internal class NotificationInboxView(
     }
 
     private fun open(ref: NotificationRef) {
-        if (host != null && Build.VERSION.SDK_INT >= 33) {
+        val embeddedHost = host
+        if (embeddedHost != null && Build.VERSION.SDK_INT >= 33) {
             val shown = runCatching {
-                val dialog = host.configureDialog(Dialog(context))
+                val dialog = embeddedHost.configureDialog(Dialog(context))
                 dialog.setContentView(NotificationDetailView(context, ref, fromPreview = false, close = dialog::dismiss))
                 dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

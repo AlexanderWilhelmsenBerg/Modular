@@ -1,13 +1,29 @@
 package io.github.alexanderwilhelmsenberg.modular.modulesdk
 
 import android.app.PendingIntent
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
 import android.os.Binder
+import android.os.Build
 import android.os.SystemClock
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Snapshot
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.IWorkspaceGlanceCapability
 import java.util.UUID
 import java.util.concurrent.Semaphore
+
+/** Explicit provider Activity entry point for a user-selected glance action. */
+fun glanceActivityIntent(context: Context, requestCode: Int, intent: Intent): PendingIntent {
+    require(intent.component?.packageName == context.packageName) { "Glance Activity must belong to the provider" }
+    val options = if (Build.VERSION.SDK_INT >= 35) {
+        ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+        ).toBundle()
+    } else null
+    return PendingIntent.getActivity(context, requestCode, intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT, options)
+}
 
 /** Authenticates snapshots and ties each opaque action token to one instance and published state. */
 abstract class GlanceEndpoint(

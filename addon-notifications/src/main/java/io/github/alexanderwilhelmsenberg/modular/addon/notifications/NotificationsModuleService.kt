@@ -32,7 +32,7 @@ class NotificationsModuleService : BaseModuleService() {
     override fun createCapability(context: ModuleInstanceContext, capabilityId: String): IBinder? = when (capabilityId) {
         StandardCapabilities.NotificationPreview.wireValue -> NotificationPreviews(this, context)
         StandardCapabilities.WorkspaceGlance.wireValue -> MediaGlance(this, context)
-        StandardCapabilities.WorkspaceSurface.wireValue -> object : WorkspaceSurfaceEndpoint(this, context) {
+        StandardCapabilities.WorkspaceSurface.wireValue -> object : WorkspaceSurfaceEndpoint(this@NotificationsModuleService, context) {
             override fun onCreateView(scope: WorkspaceSurfaceScope): View =
                 NotificationInboxView(this@NotificationsModuleService)
         }

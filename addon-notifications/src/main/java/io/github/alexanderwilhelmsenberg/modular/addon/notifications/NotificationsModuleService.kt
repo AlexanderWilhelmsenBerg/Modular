@@ -1,9 +1,11 @@
 package io.github.alexanderwilhelmsenberg.modular.addon.notifications
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.view.View
@@ -128,10 +130,16 @@ private class NotificationPreviews(
 
 internal fun detailIntent(context: Context, ref: NotificationRef, fromPreview: Boolean = false): PendingIntent {
     val ticket = DetailHandoffs.issue(ref, fromPreview)
+    val options = if (Build.VERSION.SDK_INT >= 35) {
+        ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+        ).toBundle()
+    } else null
     return PendingIntent.getActivity(context, 0,
         Intent(context, NotificationDetailActivity::class.java).setIdentifier(ticket)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(NotificationDetailActivity.EXTRA_TICKET, ticket),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT, options)
 }
 
 internal object DetailHandoffs {

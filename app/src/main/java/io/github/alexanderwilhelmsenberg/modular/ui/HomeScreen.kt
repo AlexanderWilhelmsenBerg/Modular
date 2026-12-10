@@ -49,6 +49,8 @@ import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
 import io.github.alexanderwilhelmsenberg.modular.appearance.WallpaperHomeScrim
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 import io.github.alexanderwilhelmsenberg.modular.organization.HomePinRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -282,7 +284,7 @@ fun HomeScreen(
             previousQuery = ""
             reachability.reset()
             navigationTailEnabled = false
-            listState.scrollToItem(0)
+            withContext(Dispatchers.Main.immediate) { listState.scrollToItem(0) }
         }
     }
     LaunchedEffect(jump) {
@@ -293,7 +295,7 @@ fun HomeScreen(
         // Trailing room lets even the last header reach the top. Header heights
         // stay unchanged, so navigation never inserts a gap into the app list.
         withFrameNanos { }
-        listState.scrollToItem(index)
+        withContext(Dispatchers.Main.immediate) { listState.scrollToItem(index) }
     }
     var editing by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }

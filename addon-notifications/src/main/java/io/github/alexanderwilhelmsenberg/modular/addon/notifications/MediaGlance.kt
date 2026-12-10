@@ -17,6 +17,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Snapsh
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.State
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.GlanceEndpoint
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.ModuleInstanceContext
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.glanceActivityIntent
 import java.util.UUID
 
 internal class MediaGlance(
@@ -71,9 +72,8 @@ internal class MediaGlance(
             "pause" -> controls.pause()
             "play" -> controls.play()
             "next" -> controls.skipToNext()
-            "open" -> return PendingIntent.getActivity(context, 1, Intent(context, MediaOpenActivity::class.java)
-                .setIdentifier(UUID.randomUUID().toString()).putExtra(MediaOpenActivity.PLAYER, controller.packageName),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+            "open" -> return glanceActivityIntent(context, 1, Intent(context, MediaOpenActivity::class.java)
+                .setIdentifier(UUID.randomUUID().toString()).putExtra(MediaOpenActivity.PLAYER, controller.packageName))
         }
         return null
     }

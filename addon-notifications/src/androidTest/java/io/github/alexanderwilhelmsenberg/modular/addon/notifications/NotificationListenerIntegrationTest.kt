@@ -23,7 +23,11 @@ class NotificationListenerIntegrationTest {
         fun shell(command: String): String =
             ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
                 .bufferedReader().use { it.readText() }
-        fun post(message: String) = shell("cmd notification post -t 'Modular fixture' phase4-fixture '$message'")
+        // UiAutomation's shell invocation splits arguments on spaces without shell quote handling.
+        fun post(message: String) {
+            val output = shell("cmd notification post -v -t ModularFixture phase4-fixture $message")
+            assertTrue("Shell failed to post the test notification: $output", output.contains("posted:"))
+        }
         fun find() = NotificationAccess.active(context, setOf(shellPackage)).firstOrNull {
             it.value.tag == "phase4-fixture"
         }
@@ -31,17 +35,17 @@ class NotificationListenerIntegrationTest {
         shell("cmd notification allow_listener $listener")
         try {
             checkNotNull(waitFor { Unit.takeIf { NotificationAccess.available(context) } })
-            post("First reminder")
+            post("first-reminder")
             assertNull(find())
             prefs.setAllowed(shellPackage, true)
-            val first = checkNotNull(waitFor { find() })
-            assertTrue("Fixture contains first post", first.detailText() == "First reminder")
-            post("Replacement")
-            val changed = checkNotNull(waitFor { find()?.takeIf { it.detailText() == "Replacement" } })
+            val first = checkNotNull(waitFor { find() }) { "Selected shell notification was not loaded" }
+            assertTrue("Fixture contains first post", first.detailText() == "first-reminder")
+            post("replacement")
+            val changed = checkNotNull(waitFor { find()?.takeIf { it.detailText() == "replacement" } })
             assertFalse("Old action was revoked", NotificationAccess.dismiss(context, first.ref))
             assertTrue("Live item can be dismissed", NotificationAccess.dismiss(context, changed.ref))
             checkNotNull(waitFor { Unit.takeIf { find() == null } })
-            post("Permission revocation")
+            post("permission-revocation")
             checkNotNull(waitFor { find() })
             shell("cmd notification disallow_listener $listener")
             checkNotNull(waitFor { Unit.takeIf { !NotificationAccess.available(context) } })

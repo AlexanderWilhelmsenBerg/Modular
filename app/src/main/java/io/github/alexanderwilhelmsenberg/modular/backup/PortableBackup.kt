@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal const val BACKUP_FORMAT = "modular-launcher-backup"
-internal const val BACKUP_VERSION = 2
+internal const val BACKUP_VERSION = 3
 
 /** Versioned file format. These types deliberately contain no runtime or persisted store state. */
 @Serializable

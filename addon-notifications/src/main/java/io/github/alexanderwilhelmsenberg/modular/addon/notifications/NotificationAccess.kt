@@ -227,7 +227,11 @@ class ModularNotificationListener : NotificationListenerService() {
             action.actionIntent.send(context, 0, intent)
             replied.add(ref.key)
             true
-        } catch (_: PendingIntent.CanceledException) { false }
+        } catch (_: PendingIntent.CanceledException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     private companion object { const val MAX_ACTIVE = 400 }

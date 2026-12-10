@@ -34,7 +34,7 @@ class NotificationsModuleService : BaseModuleService() {
         StandardCapabilities.WorkspaceGlance.wireValue -> MediaGlance(this, context)
         StandardCapabilities.WorkspaceSurface.wireValue -> object : WorkspaceSurfaceEndpoint(this@NotificationsModuleService, context) {
             override fun onCreateView(scope: WorkspaceSurfaceScope): View =
-                NotificationInboxView(this@NotificationsModuleService)
+                NotificationInboxView(scope.context, host = scope)
         }
         else -> null
     }

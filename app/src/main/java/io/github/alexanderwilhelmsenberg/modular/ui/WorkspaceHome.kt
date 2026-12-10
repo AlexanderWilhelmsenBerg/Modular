@@ -71,6 +71,7 @@ import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceSection
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import io.github.alexanderwilhelmsenberg.modular.workspace.calculateWidgetAreaGeometry
 import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridBand
 import io.github.alexanderwilhelmsenberg.modular.workspace.groupWidgetGridBands
@@ -107,6 +108,8 @@ internal fun WorkspaceHome(
     onEditWorkspace: () -> Unit,
     onOpenWorkspaceAdvanced: () -> Unit = onEditWorkspace,
     onQuickAction: (() -> Unit)? = null,
+    widgetSlots: List<WorkspaceWidgetSlot> = emptyList(),
+    onEditWidgetStack: ((WorkspaceWidget) -> Unit)? = null,
     widgetLayoutLimits: (WorkspaceWidget) -> WidgetLayoutLimits? = { null },
     onSaveWidgetGrid: suspend (Int, Int, Int, Int, Int) -> Result<Unit> = { _, _, _, _, _ -> Result.success(Unit) },
     onRemoveWidget: suspend (Int) -> Result<Unit> = {
@@ -245,6 +248,13 @@ internal fun WorkspaceHome(
                             selectedWidgetId?.takeIf { id ->
                                 pageWidgets.any { it.appWidgetId == id }
                             }?.let { id ->
+                                val widget = pageWidgets.first { it.appWidgetId == id }
+                                onEditWidgetStack?.let { edit ->
+                                    TextButton(onClick = { edit(widget) },
+                                        modifier = Modifier.testTag("workspace-widget-stack-edit:$id")) {
+                                        Text("Stack")
+                                    }
+                                }
                                 IconButton(onClick = {
                                     confirmRemoveId = id
                                     removeError = null
@@ -276,7 +286,11 @@ internal fun WorkspaceHome(
                             }, modifier = Modifier.testTag("workspace-widget-edit-done")) { Text("Done") }
                         }
                     }
-                    items(widgetBands, key = { "widget-band:${it.topDp}:${it.cells.firstOrNull()?.widget?.appWidgetId}" }) { band ->
+                    items(widgetBands, key = { band ->
+                        val first = band.cells.firstOrNull()?.widget
+                        val id = widgetSlots.firstOrNull { it.anchorId == first?.placementId }?.id ?: first?.placementId
+                        "widget-band:${band.topDp}:$id"
+                    }) { band ->
                         WorkspaceWidgetGrid(gridLayout, band, preferences, geometry, editMode,
                             selectedWidgetId, onSelect = { selectedWidgetId = it },
                             onLongPress = { openSheet(it) }, limits = widgetLayoutLimits,
@@ -310,6 +324,12 @@ internal fun WorkspaceHome(
         onEdit = { startEditing(pendingWidgetId) },
         onAdvanced = { sheetOpen = false; pendingWidgetId = null; onOpenWorkspaceAdvanced() },
         onQuickAction = onQuickAction?.let { action -> { sheetOpen = false; pendingWidgetId = null; action() } },
+        widgetStackAction = pendingWidgetId?.let { id -> pageWidgets.firstOrNull { it.appWidgetId == id } }
+            ?.let { widget -> onEditWidgetStack?.let { edit ->
+                val name = if (widgetSlots.any { it.anchorId == widget.placementId && it.members.size > 1 })
+                    "Edit widget stack" else "Create stack"
+                name to { sheetOpen = false; pendingWidgetId = null; edit(widget) }
+            } },
     )
     confirmRemoveId?.let { id ->
         AlertDialog(onDismissRequest = { if (!removing) confirmRemoveId = null },

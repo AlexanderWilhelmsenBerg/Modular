@@ -28,6 +28,8 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceSection
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
+import io.github.alexanderwilhelmsenberg.modular.workspace.legacyWidgetPlacementId
 
 internal fun captureBackupLayout(
     snapshot: OrganizationSnapshot,
@@ -71,7 +73,8 @@ internal fun captureBackupLayout(
         val page = if (it.pageId == WorkspacePageId.HOME) BackupPage.Home
             else BackupPage.Widget(it.pageId.removePrefix(WorkspacePageId.WIDGET_PREFIX))
         BackupWidget(page, splitComponent(it.provider), widgetProfile(it)?.takeIf { serial -> serial >= 0 }?.let(::profile),
-            it.heightDp, it.span, it.paddingDp, it.columnSpan, it.rowSpan, it.gridColumn, it.gridRow)
+            it.heightDp, it.span, it.paddingDp, it.columnSpan, it.rowSpan, it.gridColumn, it.gridRow,
+            it.placementId)
     }
     fun owner(value: PopupOwner): BackupPopupOwner = when (value) {
         is PopupOwner.App -> BackupPopupOwner.App(app(value.key))
@@ -106,7 +109,10 @@ internal fun captureBackupLayout(
             BackupModulePage(it.placementId, it.name, it.enabled, splitComponent(it.component), it.providerId,
                 it.signerKey.substringAfter('|', "").split(',').filter(String::isNotEmpty))
         },
-        widgets = widgets, appearance = appearance, popups = popups, quickAction = quickAction)
+        widgets = widgets, appearance = appearance, popups = popups, quickAction = quickAction,
+        widgetSlots = snapshot.widgetSlots.map {
+            BackupWidgetSlot(it.id, it.anchorId, it.members, it.selected, it.popup?.let(::owner))
+        })
 }
 
 internal data class RestoredBackupLayout(val organization: OrganizationSnapshot, val customizations: AppCustomizations)
@@ -145,6 +151,8 @@ internal fun restoreBackupLayout(
     val missingBuiltIns = BuiltInCategories.defaults.filterNot { builtIn -> savedCategories.any { it.id == builtIn.id } }
     val home = backup.home
     val presentation = backup.appPresentation.mapNotNull { item -> app(item.app)?.stableId?.let { it to item } }
+    val unavailablePopupWidgets = backup.widgetSlots
+        .filter { it.popup != null && owner(it.popup) == null }.flatMapTo(HashSet()) { it.members }
     return RestoredBackupLayout(
         organization = OrganizationSnapshot(
             categoriesEnabled = backup.categoriesEnabled,
@@ -175,7 +183,8 @@ internal fun restoreBackupLayout(
             workspacePreferences = WorkspacePreferences(home.showClock, home.showDate, home.showBattery,
                 home.sectionOrder.map { WorkspaceSection.valueOf(it.name) } + WorkspaceSection.MOST_USED,
                 home.widgetAreaWidthPercent, home.widgetMarginDp, home.widgetGapDp, home.gridColumnCount, home.gridRowHeightDp),
-            widgets = backup.widgets.mapIndexed { index, widget ->
+            widgets = backup.widgets.mapIndexedNotNull { index, widget ->
+                if (widget.placementId in unavailablePopupWidgets) return@mapIndexedNotNull null
                 val page = when (val target = widget.page) {
                     BackupPage.Home -> WorkspacePageId.HOME
                     is BackupPage.Widget -> WorkspacePageId.widget(target.id)
@@ -184,7 +193,12 @@ internal fun restoreBackupLayout(
                 WorkspaceWidget(-1 - index, page, widget.provider.flattened(), widget.heightDp,
                     span = widget.legacySpan, paddingDp = widget.paddingDp, columnSpan = widget.columnSpan,
                     rowSpan = widget.rowSpan, gridColumn = widget.gridColumn, gridRow = widget.gridRow,
-                    restoreProfileSerial = profileMap[widget.profileId ?: backup.profiles.single { it.primary }.id] ?: -1L)
+                    restoreProfileSerial = profileMap[widget.profileId ?: backup.profiles.single { it.primary }.id] ?: -1L,
+                    placementId = widget.placementId ?: legacyWidgetPlacementId(-1 - index))
+            },
+            widgetSlots = backup.widgetSlots.mapNotNull { slot ->
+                val popup = slot.popup?.let { owner(it) ?: return@mapNotNull null }
+                WorkspaceWidgetSlot(slot.id, slot.anchorId, slot.members, slot.selected, popup)
             },
             listeningPreferences = ListeningPreferences(home.listeningEnabled, HeadsetKind.valueOf(home.listeningHeadset.name),
                 home.listeningApps.mapNotNull(::app)),

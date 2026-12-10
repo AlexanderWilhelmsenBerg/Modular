@@ -39,6 +39,7 @@ internal fun HomeActionsSheet(
     onEdit: () -> Unit,
     onAdvanced: () -> Unit,
     onQuickAction: (() -> Unit)? = null,
+    widgetStackAction: Pair<String, () -> Unit>? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -62,6 +63,9 @@ internal fun HomeActionsSheet(
             HorizontalDivider()
             HomeActionRow("Add widget", "workspace-menu-add-widget", SettingsIcon.ADDONS, onAddWidget)
             HomeActionRow("Edit", "workspace-menu-edit", SettingsIcon.SORT, onEdit)
+            widgetStackAction?.let { (label, action) ->
+                HomeActionRow(label, "workspace-menu-widget-stack", SettingsIcon.ADDONS, action)
+            }
             if (onQuickAction != null) HomeActionRow("Quick action", "workspace-menu-quick-action",
                 SettingsIcon.STAR, onQuickAction)
             HomeActionRow("Advanced", "workspace-menu-advanced", SettingsIcon.ADVANCED, onAdvanced)

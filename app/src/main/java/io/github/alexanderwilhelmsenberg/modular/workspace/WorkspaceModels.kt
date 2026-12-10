@@ -2,6 +2,7 @@ package io.github.alexanderwilhelmsenberg.modular.workspace
 
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
 import io.github.alexanderwilhelmsenberg.modular.organization.HeadsetKind
+import java.util.UUID
 
 /** Stable storage keys for pages that can contain Android widgets. */
 object WorkspacePageId {
@@ -38,7 +39,12 @@ data class WorkspaceWidget(
     val gridRow: Int = -1,
     /** Profile for an imported placement awaiting a new Android widget ID. */
     val restoreProfileSerial: Long? = null,
+    /** Portable identity of this placement, preserved when Android assigns a new host ID. */
+    val placementId: String = legacyWidgetPlacementId(appWidgetId),
 )
+
+internal fun legacyWidgetPlacementId(appWidgetId: Int): String =
+    UUID.nameUUIDFromBytes("modular-widget-placement:$appWidgetId".encodeToByteArray()).toString()
 
 enum class WorkspaceSection { CLOCK, WIDGETS, MOST_USED, LISTENING }
 

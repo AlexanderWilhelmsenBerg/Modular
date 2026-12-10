@@ -15,6 +15,7 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceSection
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -331,15 +332,45 @@ class OrganizationStoreTest {
             it !in setOf("widgetAreaWidthPercent", "widgetMarginDp", "widgetGapDp")
         })
         val oldWidgets = JsonArray((root.getValue("widgets") as JsonArray).map { saved ->
-            JsonObject(saved.jsonObject.filterKeys { it !in setOf("span", "paddingDp") })
+            JsonObject(saved.jsonObject.filterKeys { it !in setOf("span", "paddingDp", "placementId") })
         })
-        memory.setRaw("organization_json_v1", JsonObject(root + mapOf(
-            "workspacePreferences" to oldPreferences, "widgets" to oldWidgets)).toString())
+        memory.setRaw("organization_json_v1", JsonObject(root.filterKeys { it != "widgetSlots" } + mapOf(
+            "version" to JsonPrimitive(2), "workspacePreferences" to oldPreferences, "widgets" to oldWidgets)).toString())
 
         val restored = OrganizationStore(memory).currentSnapshot()
         assertEquals(WorkspacePreferences(showBattery = true), restored.workspacePreferences)
         assertEquals(widget.copy(span = 2, paddingDp = 0), restored.widgets.single())
-        assertEquals(2, root.getValue("version").toString().toInt())
+        assertEquals(3, root.getValue("version").toString().toInt())
+    }
+
+    @Test fun widgetStackKeepsItsFootprintAndSelectionAcrossRebindingAndRemovingAnchor() = runBlocking {
+        val memory = MemoryPreferences()
+        val store = OrganizationStore(memory)
+        val first = WorkspaceWidget(4, WorkspacePageId.HOME, "example.home/.Widget", 300,
+            columnSpan = 4, rowSpan = 4, gridColumn = 1, gridRow = 2)
+        val second = WorkspaceWidget(-1, WorkspacePageId.HOME, "example.home/.OtherWidget", 80,
+            columnSpan = 1, rowSpan = 1, restoreProfileSerial = 0)
+        val neighbor = WorkspaceWidget(5, WorkspacePageId.HOME, "example.home/.Widget", 80,
+            columnSpan = 1, rowSpan = 1, gridColumn = 0, gridRow = 2)
+        val slot = WorkspaceWidgetSlot.single(first).copy(members = listOf(first.placementId, second.placementId),
+            selected = second.placementId)
+        store.update(OrganizationBatch(listOf(OrganizationEdit.SetWidgets(listOf(first, neighbor, second)),
+            OrganizationEdit.SetWidgetSlots(listOf(slot))), store.currentSnapshot().revision)).getOrThrow()
+        val restored = OrganizationStore(memory).currentSnapshot()
+        assertEquals(listOf(first, neighbor), restored.visibleWidgets)
+        assertEquals(slot, restored.widgetSlots.single())
+        val rebound = second.copy(appWidgetId = 6, hostToken = "host", restoreProfileSerial = null)
+        store.update(OrganizationBatch(listOf(OrganizationEdit.SetWidgets(listOf(neighbor, rebound))),
+            restored.revision)).getOrThrow()
+        val afterRemove = OrganizationStore(memory).currentSnapshot()
+        val retained = afterRemove.widgetSlots.single()
+        assertEquals(slot.id, retained.id)
+        assertEquals(rebound.placementId, retained.selected)
+        assertEquals(rebound.placementId, retained.anchorId)
+        assertEquals(listOf(6, 5), afterRemove.visibleWidgets.map { it.appWidgetId })
+        assertEquals(4, afterRemove.visibleWidgets.first().columnSpan)
+        assertEquals(4, afterRemove.visibleWidgets.first().rowSpan)
+        assertEquals(neighbor, afterRemove.visibleWidgets.last())
     }
 
     @Test fun widgetLayoutSettingsAndPlacementsRejectOutOfRangeValuesAtomically() = runBlocking {

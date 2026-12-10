@@ -57,6 +57,23 @@ class PortableBackupTest {
         assertEquals(emptyList<BackupWidget>(), backup.widgets)
     }
 
+    @Test fun widgetStackKeepsItsSelectedPlaceholderWhenRestored() {
+        val first = layout.widgets.single().copy(placementId = "first")
+        val second = first.copy(provider = BackupComponent("example.other", "example.other.Widget"),
+            profileId = work.id, placementId = "second")
+        val stack = BackupWidgetSlot("stack", "first", listOf("first", "second"), "second")
+        val data = layout.copy(widgets = listOf(first, second), widgetSlots = listOf(stack))
+        val restored = restoreBackupLayout(PortableBackupCodec.decode(PortableBackupCodec.encode(data)),
+            mapOf(phone.id to 10L)).organization
+        assertEquals(listOf(-1, -2), restored.widgets.map { it.appWidgetId })
+        assertEquals(-1L, restored.widgets.last().restoreProfileSerial)
+        assertEquals("second", restored.widgetSlots.single().selected)
+        assertEquals(listOf("first", "second"), restored.widgetSlots.single().members)
+        assertThrows(IllegalArgumentException::class.java) {
+            PortableBackupCodec.encode(data.copy(widgetSlots = listOf(stack.copy(selected = "missing"))))
+        }
+    }
+
     @Test fun portablePopupsAndQuickActionUseProfileReferences() {
         val shortcut = BackupPopupItem.Shortcut(workCalculator, "share-document", "Share document")
         val popup = BackupPopup(BackupPopupOwner.App(calculator), listOf(shortcut))

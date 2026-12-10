@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal const val BACKUP_FORMAT = "modular-launcher-backup"
-internal const val BACKUP_VERSION = 2
+internal const val BACKUP_VERSION = 3
 
 /** Versioned file format. These types deliberately contain no runtime or persisted store state. */
 @Serializable
@@ -28,6 +28,7 @@ internal data class PortableBackup(
     val appearance: BackupAppearance = BackupAppearance(),
     val popups: List<BackupPopup> = emptyList(),
     val quickAction: BackupQuickAction? = null,
+    val widgetSlots: List<BackupWidgetSlot> = emptyList(),
 )
 
 @Serializable
@@ -148,6 +149,16 @@ internal data class BackupWidget(
     val rowSpan: Int = 0,
     val gridColumn: Int = -1,
     val gridRow: Int = -1,
+    val placementId: String? = null,
+)
+
+@Serializable
+internal data class BackupWidgetSlot(
+    val id: String,
+    val anchorId: String,
+    val members: List<String>,
+    val selected: String,
+    val popup: BackupPopupOwner? = null,
 )
 
 @Serializable

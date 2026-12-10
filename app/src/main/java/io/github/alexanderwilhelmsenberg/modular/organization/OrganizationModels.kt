@@ -5,6 +5,8 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningPreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePage
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
+import io.github.alexanderwilhelmsenberg.modular.workspace.visibleWorkspaceWidgets
 
 /** IDs are stable storage keys. Names are presentation only. */
 object BuiltInCategories {
@@ -105,7 +107,14 @@ data class OrganizationSnapshot(
     val listeningPreferences: ListeningPreferences = ListeningPreferences(),
     val popups: List<LauncherPopup> = emptyList(),
     val quickAction: QuickAction? = null,
+    val widgetSlots: List<WorkspaceWidgetSlot> = emptyList(),
 ) {
+    internal val visibleWidgets: List<WorkspaceWidget>
+        get() = visibleWorkspaceWidgets(widgets, widgetSlots)
+
+    internal fun slotFor(widget: WorkspaceWidget): WorkspaceWidgetSlot =
+        widgetSlots.firstOrNull { widget.placementId in it.members } ?: WorkspaceWidgetSlot.single(widget)
+
     fun overrideFor(categoryId: String, appKey: AppKey): MembershipOverride =
         overrides[MembershipKey(categoryId, appKey)] ?: MembershipOverride.AUTO
 
@@ -149,6 +158,7 @@ sealed interface OrganizationEdit {
     data class RemoveModulePage(val placementId: String) : OrganizationEdit
     data class SetWorkspacePreferences(val preferences: WorkspacePreferences) : OrganizationEdit
     data class SetWidgets(val widgets: List<WorkspaceWidget>) : OrganizationEdit
+    data class SetWidgetSlots(val slots: List<WorkspaceWidgetSlot>) : OrganizationEdit
     data class SetListeningPreferences(val preferences: ListeningPreferences) : OrganizationEdit
     data class SetPopup(val popup: LauncherPopup) : OrganizationEdit
     data class SetQuickAction(val action: QuickAction?) : OrganizationEdit

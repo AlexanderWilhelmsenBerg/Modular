@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       verification_run:
-        description: Android CI from that commit
+        description: Android compile, lint, and SDK build from that commit
         type: string
         required: true
 
@@ -36,8 +36,8 @@ jobs:
           [[ "$VERIFICATION_RUN" =~ ^[0-9]+$ ]]
           gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName |
             jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .headSha == $sha and .workflowName == "Signed APKs"'
-          gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName |
-            jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .headSha == $sha and .workflowName == "Android CI"'
+          gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,workflowName,jobs |
+            jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Android CI" and any(.jobs[]; .name == "verify" and .conclusion == "success")'
           gh run download "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --name modular-signed-apks --dir core
           gh run download "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --name modular-signed-addons --dir addons
           gh run download "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --name modular-addon-sdk --dir sdk

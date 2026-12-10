@@ -33,7 +33,7 @@ class CalendarActivity : Activity() {
         refresh()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grants: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grants: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grants)
         if (requestCode == CALENDAR_PERMISSION) refresh()
     }

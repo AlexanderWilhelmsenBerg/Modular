@@ -35,6 +35,8 @@ import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
+import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridCell
+import io.github.alexanderwilhelmsenberg.modular.workspace.unstack
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
 import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
 import io.github.alexanderwilhelmsenberg.modular.workspace.calculateWidgetAreaGeometry
@@ -494,6 +496,16 @@ class WorkspaceWidgetController internal constructor(
         }
     }
 
+    internal fun previewUnstack(slot: WorkspaceWidgetSlot, snapshot: OrganizationSnapshot): List<WidgetGridCell> {
+        val pageId = snapshot.widgets.firstOrNull { it.placementId == slot.anchorId }?.pageId ?: return emptyList()
+        val next = snapshot.copy(widgets = snapshot.widgets.unstack(slot), widgetSlots = snapshot.widgetSlots - slot)
+        val preferences = next.workspacePreferences
+        val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
+        return packWidgetGrid(next.visibleWidgets.filter { it.pageId == pageId }, preferences, geometry) { widget ->
+            slotLayoutLimits(widget, next)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
+        }.cells.filter { it.widget.placementId in slot.members }
+    }
+
     /** Apply the whole sheet at once. Cancel closes the sheet without touching the host or the store. */
     internal suspend fun saveSlotEdit(original: WorkspaceWidgetSlot, keep: List<String>, unstack: Boolean): Result<Unit> =
         withContext(NonCancellable) {
@@ -504,10 +516,8 @@ class WorkspaceWidgetController internal constructor(
                     "The widget stack changed. Open it again to edit."
                 }
                 require(!unstack || original.popup == null) { "Pop-ups have one widget slot." }
-                val widgets = snapshot.widgets.filterNot { it.placementId in releasedMembers }.map {
-                    if (unstack && it.placementId in keep && it.placementId != original.anchorId)
-                        it.copy(gridColumn = -1, gridRow = -1) else it
-                }
+                val remainingWidgets = snapshot.widgets.filterNot { it.placementId in releasedMembers }
+                val widgets = if (unstack) remainingWidgets.unstack(original) else remainingWidgets
                 val (laidOut, retained) = io.github.alexanderwilhelmsenberg.modular.workspace.retainedWidgetSlots(
                     snapshot.widgets, widgets, snapshot.widgetSlots,
                 )

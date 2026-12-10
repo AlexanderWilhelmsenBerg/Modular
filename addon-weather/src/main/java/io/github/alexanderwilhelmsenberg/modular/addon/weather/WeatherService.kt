@@ -32,7 +32,7 @@ class WeatherService : BaseModuleService() {
                 val now = Instant.now()
                 val point = forecast?.current(now) ?: forecast?.points?.lastOrNull()
                 val open = listOf(Action("open", "Forecast", Icon.OPEN))
-                if (point == null) return Snapshot(Kind.WEATHER, State.UNAVAILABLE,
+                if (point == null || forecast == null) return Snapshot(Kind.WEATHER, State.UNAVAILABLE,
                     "Weather", if (weather.running()) "Refreshing forecast" else "Forecast unavailable",
                     Icon.CLOUD, open, refreshAfterMillis = 5_000L)
                 val stale = forecast.stale(now.toEpochMilli())

@@ -91,7 +91,7 @@ private fun GlanceBlock(
     val title = current?.title ?: placement.provider.label
     val subtitle = current?.subtitle ?: if (current == null) "Unavailable" else null
     val detail = current?.actions?.firstOrNull { it.icon == Icon.OPEN }
-    val controls = current?.actions.orEmpty().filterNot { it.icon == Icon.OPEN }
+    val controls = current?.actions.orEmpty().filterNot { it == detail }
     val minorColor = foreground.copy(alpha = 0.76f)
     fun invoke(action: GlanceContract.Action) {
         val checkedRoute = route ?: return

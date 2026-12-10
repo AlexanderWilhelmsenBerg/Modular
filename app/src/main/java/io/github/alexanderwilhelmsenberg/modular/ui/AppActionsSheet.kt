@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.R
+import io.github.alexanderwilhelmsenberg.modular.appearance.LocalThemeIcons
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
 
@@ -53,6 +54,7 @@ internal fun AppActionsSheet(
     onRemoveFromFolder: ((LaunchableApp) -> Unit)? = null,
 ) {
     val access = LocalPopupAccess.current
+    val themeIcons = LocalThemeIcons.current
     val owner = PopupOwner.App(app.key)
     val hasShortcuts by produceState(false, app.key, access?.shortcutHost) {
         value = access?.takeIf { it.shortcutHost }?.shortcuts?.list(app.key)?.isNotEmpty() == true
@@ -141,6 +143,8 @@ internal fun AppActionsSheet(
                 iconRes = R.drawable.ic_app_action_info,
                 onClick = { onDismiss(); onAppInfo(app) },
             )
+            if (themeIcons != null) AppActionRow("Change icon", "app-action:icon",
+                R.drawable.ic_app_action_edit) { onDismiss(); themeIcons.edit(app) }
             if (onRenameApp != null) AppActionRow(
                 label = "Rename",
                 tag = "app-action:rename",

@@ -159,6 +159,9 @@ internal data class BackupAppearance(
     val useSystemWallpaper: Boolean = false,
     val wallpaperDimming: Int = 35,
     val showAppIcons: Boolean = true,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val themeStudio: io.github.alexanderwilhelmsenberg.modular.appearance.ThemeStudioBackup? = null,
 )
 
 @Serializable

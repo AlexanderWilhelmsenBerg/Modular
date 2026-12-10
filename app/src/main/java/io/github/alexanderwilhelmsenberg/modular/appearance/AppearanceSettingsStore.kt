@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupAppearance
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupTheme
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.serialization.json.Json
 
 /** Stable Core theme IDs. Unknown IDs resolve to a usable built-in theme. */
 enum class AppearanceTheme(val id: String, val label: String) {
@@ -59,6 +61,8 @@ private val themeIdKey = stringPreferencesKey("theme_id")
 private val homeBackgroundKey = stringPreferencesKey("home_background")
 private val wallpaperDimmingKey = intPreferencesKey("wallpaper_dimming")
 private val showAppIconsKey = booleanPreferencesKey("show_app_icons")
+private val studioKey = stringPreferencesKey("theme_studio_v1")
+private val iconOverridesKey = stringPreferencesKey("theme_icon_overrides_v1")
 
 /** One DataStore per application process, even if activities are recreated. */
 class AppearanceSettingsStore internal constructor(private val dataStore: DataStore<Preferences>) {
@@ -104,6 +108,60 @@ class AppearanceSettingsStore internal constructor(private val dataStore: DataSt
     val background: Flow<HomeBackground> = settings.map { it.background }
     val wallpaperDimming: Flow<Int> = settings.map { it.wallpaperDimming }
     val showAppIcons: Flow<Boolean> = settings.map { it.showAppIcons }
+    internal val studio: Flow<ThemeStudioBackup> = dataStore.data.map { readStudio(it) }
+        .retryWhen { failure, _ ->
+            if (failure is CancellationException) return@retryWhen false
+            delay(1_000)
+            true
+        }
+    internal val iconOverrides: Flow<Map<String, StudioIconOverride>> = dataStore.data.map { preferences ->
+        readIconOverrides(preferences).associateBy { it.appId }
+    }.retryWhen { failure, _ ->
+        if (failure is CancellationException) return@retryWhen false
+        delay(1_000)
+        true
+    }
+
+    internal suspend fun applyPreset(preset: ThemePreset): Result<Unit> = write {
+        require(preset.valid()) { "Invalid theme preset" }
+        it[themeIdKey] = preset.base
+        it[homeBackgroundKey] = if (preset.systemWallpaper) HomeBackground.SYSTEM_WALLPAPER.id else HomeBackground.THEME.id
+        it[wallpaperDimmingKey] = preset.wallpaperDimming
+        it[showAppIconsKey] = preset.showAppIcons
+        it[studioKey] = Json.encodeToString(readStudio(it).copy(style = preset.style))
+    }
+
+    internal suspend fun savePreset(preset: ThemePreset, id: String, replace: Boolean): Result<Unit> = write {
+        require(preset.valid()) { "Invalid theme preset" }
+        val studio = readStudio(it)
+        require(studio.presets.any { saved -> saved.id == id } == replace) { "Preset list has changed" }
+        val presets = if (!replace) studio.presets + SavedThemePreset(id, preset)
+            else studio.presets.map { saved -> if (saved.id == id) saved.copy(preset = preset) else saved }
+        val updated = studio.copy(presets = presets)
+        require(updated.valid()) { "You can save up to $MAX_PRESETS presets" }
+        it[studioKey] = Json.encodeToString(updated)
+    }
+
+    internal suspend fun deletePreset(id: String): Result<Unit> = write {
+        val studio = readStudio(it)
+        it[studioKey] = Json.encodeToString(studio.copy(presets = studio.presets.filterNot { saved -> saved.id == id }))
+    }
+
+    internal suspend fun setIconOverride(key: AppKey, choice: StudioIconOverride?): Result<Unit> = write {
+        require(choice == null || choice.appId == key.stableId && choice.valid()) { "Invalid app icon" }
+        val overrides = readIconOverrides(it).filterNot { override -> override.appId == key.stableId } + listOfNotNull(choice)
+        require(overrides.size <= MAX_ICON_OVERRIDES) { "Too many app icon overrides" }
+        it[iconOverridesKey] = Json.encodeToString(overrides)
+    }
+
+    private fun readStudio(preferences: Preferences): ThemeStudioBackup = preferences[studioKey]?.let { source ->
+        runCatching { Json.decodeFromString<ThemeStudioBackup>(source).takeIf { it.valid() } }.getOrNull()
+    } ?: ThemeStudioBackup()
+
+    private fun readIconOverrides(preferences: Preferences): List<StudioIconOverride> = preferences[iconOverridesKey]?.let { source ->
+        runCatching { Json.decodeFromString<List<StudioIconOverride>>(source) }.getOrNull()
+            ?.take(MAX_ICON_OVERRIDES)?.filter { it.valid() }
+    }.orEmpty()
 
     /** Useful for an initial render that matches the saved theme without a color flash. */
     suspend fun currentTheme(): AppearanceTheme = theme.first()
@@ -116,6 +174,7 @@ class AppearanceSettingsStore internal constructor(private val dataStore: DataSt
             useSystemWallpaper = HomeBackground.fromId(it[homeBackgroundKey]) == HomeBackground.SYSTEM_WALLPAPER,
             wallpaperDimming = clampWallpaperDimming(it[wallpaperDimmingKey] ?: DEFAULT_WALLPAPER_DIMMING),
             showAppIcons = it[showAppIconsKey] ?: true,
+            themeStudio = readStudio(it).takeUnless { studio -> studio == ThemeStudioBackup() },
         )
     }
 
@@ -125,6 +184,12 @@ class AppearanceSettingsStore internal constructor(private val dataStore: DataSt
             it[homeBackgroundKey] = if (value.useSystemWallpaper) HomeBackground.SYSTEM_WALLPAPER.id else HomeBackground.THEME.id
             it[wallpaperDimmingKey] = clampWallpaperDimming(value.wallpaperDimming)
             it[showAppIconsKey] = value.showAppIcons
+            val studio = value.themeStudio
+            if (studio == null) it.remove(studioKey)
+            else {
+                require(studio.valid()) { "Invalid restored Theme Studio settings" }
+                it[studioKey] = Json.encodeToString(studio)
+            }
         }
         mutableError.value = null
     }

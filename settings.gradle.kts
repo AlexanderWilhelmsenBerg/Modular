@@ -21,6 +21,7 @@ include(":module-sdk")
 include(":reference-sort-alphabetical")
 include(":addon-most-used")
 include(":addon-files")
+include(":addon-notifications")
 include(":module-web-ui", ":addon-home-assistant", ":addon-proxmox")
 include(":module-files-ui")
 

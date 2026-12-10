@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "moduleId": "modular.addon.notifications",
+  "moduleVersion": "0.1.0",
+  "displayName": "Notifications & Media",
+  "description": "Show selected notifications and media controls in Modular.",
+  "coreProtocol": {
+    "min": 4,
+    "max": 4
+  },
+  "providedCapabilities": [
+    "modular.launcher.notifications/v1",
+    "modular.workspace.glance/v1",
+    "modular.workspace.surface/v1"
+  ],
+  "requestedCoreCapabilities": [],
+  "managementActivity": ".NotificationsActivity",
+  "instanceConfiguration": {
+    "schemaVersion": 1,
+    "fields": []
+  }
+}

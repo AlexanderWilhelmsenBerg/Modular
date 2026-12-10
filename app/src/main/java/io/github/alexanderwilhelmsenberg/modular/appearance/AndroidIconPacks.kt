@@ -22,6 +22,8 @@ internal data class InstalledIconPack(val ref: IconPackRef, val label: String)
 internal class AndroidIconPacks(context: Context) {
     private val manager = context.applicationContext.packageManager
     private val indices = LruCache<IconPackRef, PackIndex>(4)
+    private val indexLock = Any()
+    private var indexRevision = 0L
 
     fun installed(): List<InstalledIconPack> = DISCOVERY_ACTIONS.flatMap { action ->
         @Suppress("DEPRECATION")
@@ -61,7 +63,8 @@ internal class AndroidIconPacks(context: Context) {
         }
     }
 
-    fun invalidate(packageName: String?) {
+    fun invalidate(packageName: String?) = synchronized(indexLock) {
+        indexRevision++
         for (ref in indices.snapshot().keys) {
             if (packageName == null || ref.packageName == packageName) indices.remove(ref)
         }
@@ -69,7 +72,10 @@ internal class AndroidIconPacks(context: Context) {
 
     private fun index(ref: IconPackRef): PackIndex? {
         if (!ref.valid()) return null
-        indices.get(ref)?.let { return it }
+        val revision = synchronized(indexLock) {
+            indices.get(ref)?.let { return it }
+            indexRevision
+        }
         if (reference(ref.packageName) != ref) return null
         return runCatching {
             val resources = manager.getResourcesForApplication(ref.packageName)
@@ -102,7 +108,9 @@ internal class AndroidIconPacks(context: Context) {
                     if (names.size < MAX_PACK_NAMES && iconResourcePattern.matches(name)) names += name
                 }
             }
-            PackIndex(resources, activities, names, names.sorted()).also { indices.put(ref, it) }
+            val loaded = PackIndex(resources, activities, names, names.sorted())
+            synchronized(indexLock) { if (revision == indexRevision) indices.put(ref, loaded) }
+            loaded
         }.getOrNull()
     }
 

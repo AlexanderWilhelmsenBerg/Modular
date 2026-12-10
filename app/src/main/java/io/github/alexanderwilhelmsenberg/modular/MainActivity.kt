@@ -624,6 +624,7 @@ class MainActivity : ComponentActivity() {
                                 onAddStackMember = widgetController::addStackMember,
                                 onAddPopupWidget = widgetController::addPopupWidget,
                                 onSelectWidgetSlotMember = widgetController::selectSlotMember,
+                                previewWidgetUnstack = { slot -> widgetController.previewUnstack(slot, organizationSnapshot) },
                                 onSaveWidgetSlot = widgetController::saveSlotEdit,
                                 onSaveWidgetGrid = widgetController::saveWidgetGrid,
                                 onRemoveWidget = widgetController::removeWidgetAndAwait,

@@ -32,6 +32,10 @@
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
     </queries>
 
     <application
@@ -55,6 +59,14 @@
         <activity
             android:name=".widgets.WidgetConfigurationActivity"
             android:exported="false" />
+
+        <provider
+            android:name=".appearance.ThemeShareFileProvider"
+            android:authorities="${applicationId}.theme-presets"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/theme_share_paths" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

@@ -56,7 +56,8 @@ import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationViewMo
 import io.github.alexanderwilhelmsenberg.modular.ui.OrganizationHomeScreen
 import io.github.alexanderwilhelmsenberg.modular.ui.OrganizationSettingsHost
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceSettingsStore
-import io.github.alexanderwilhelmsenberg.modular.appearance.ModularTheme
+import io.github.alexanderwilhelmsenberg.modular.appearance.ThemeStudio
+import io.github.alexanderwilhelmsenberg.modular.appearance.ThemeStudioHost
 import io.github.alexanderwilhelmsenberg.modular.capabilities.AppSortClient
 import io.github.alexanderwilhelmsenberg.modular.home.HomeSortController
 import io.github.alexanderwilhelmsenberg.modular.apps.AndroidAppRepository
@@ -415,7 +416,7 @@ class MainActivity : ComponentActivity() {
                         !settingsVisible,
                     )
                 }
-                ModularTheme(appearanceTheme) {
+                ThemeStudioHost(appearanceStore, appearanceTheme) {
                     val identityRevision = moduleIdentityRevision
                     val modulePageIdentityResolver = remember {
                         AndroidModuleIdentityResolver(this@MainActivity)
@@ -985,6 +986,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 customizationError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                             },
+                            themeStudioContent = { close -> ThemeStudio(appearanceStore, appearanceTheme, homeAppearance, close) },
                             onBack = { searchSettingsPage = null; settingsVisible = false },
                             corePackageName = packageName,
                             managementEvents = managementEvents,

@@ -83,7 +83,8 @@ internal object PortableBackupCodec {
         require(backup.mostUsed.days in 1..30 && backup.mostUsed.suggestedCount in 0..20 &&
             unique(backup.mostUsed.pins, 50) &&
             backup.mostUsed.pins.filterIsInstance<BackupPin.Folder>().all { it.id in folders }) { "Invalid Most Used" }
-        require(backup.home.valid() && backup.appearance.wallpaperDimming in 0..80) { "Invalid Home settings" }
+        require(backup.home.valid() && backup.appearance.wallpaperDimming in 0..80 &&
+            backup.appearance.themeStudio?.valid() != false) { "Invalid Home or appearance settings" }
         require(backup.referencedApps().all { it.profileId in profileIds && it.component.valid() }) {
             "Invalid app reference"
         }

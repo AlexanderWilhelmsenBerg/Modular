@@ -65,6 +65,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.alexanderwilhelmsenberg.modular.appearance.LocalThemeStyle
+import io.github.alexanderwilhelmsenberg.modular.appearance.studioClockStyle
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
@@ -421,7 +423,7 @@ private fun WorkspaceClock(preferences: WorkspacePreferences, foreground: Color,
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 64.dp, bottom = 24.dp)) {
         if (preferences.showClock) Text(DateFormat.getTimeFormat(context).format(Date(now)),
-            color = foreground, fontSize = 50.sp, lineHeight = 58.sp, fontWeight = FontWeight.Light)
+            color = foreground, style = studioClockStyle(LocalThemeStyle.current.clock))
         if (preferences.showDate) Text(DateFormat.getLongDateFormat(context).format(Date(now)),
             color = foreground.copy(alpha = 0.86f), style = MaterialTheme.typography.titleMedium)
         if (preferences.showBattery && battery != null) Text("Battery $battery%",

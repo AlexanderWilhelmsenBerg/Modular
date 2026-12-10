@@ -18,6 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -51,11 +55,13 @@ internal fun HomeBottomControls(
     modifier: Modifier = Modifier,
     onSearchKey: (Key) -> Boolean = { false },
 ) {
+    var searchFocused by remember { mutableStateOf(false) }
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Surface(
             modifier = Modifier.weight(1f).height(48.dp).testTag("home-search"),
             color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = if (searchFocused) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             shape = RoundedCornerShape(12.dp),
         ) {
             BasicTextField(
@@ -64,7 +70,10 @@ internal fun HomeBottomControls(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
                     .focusRequester(focusRequester)
                     .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && onSearchKey(it.key) }
-                    .onFocusChanged { onEditingChange(it.isFocused) }
+                    .onFocusChanged {
+                        searchFocused = it.isFocused
+                        onEditingChange(it.isFocused)
+                    }
                     .semantics { contentDescription = "Search apps" }
                     .testTag("home-search-field"),
                 singleLine = true,

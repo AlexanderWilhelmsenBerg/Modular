@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -55,12 +54,18 @@ internal fun AlphabetRail(
     onSelect: (String) -> Unit,
     wallpaperMode: Boolean,
     modifier: Modifier = Modifier,
+    side: AlphabetSide = AlphabetSide.RIGHT,
+    currentSection: String? = null,
 ) {
     if (alphabet.isEmpty()) return
     var fingerFraction by remember { mutableFloatStateOf(-1f) }
     var selected by remember { mutableStateOf<String?>(null) }
     var lastNavigationLabel by remember { mutableStateOf<String?>(null) }
     var chooser by remember { mutableStateOf(false) }
+    val onLeft = side == AlphabetSide.LEFT
+    val bottomEdge = if (onLeft) AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight
+    val centerEdge = if (onLeft) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
+    val inwardCorner = if (onLeft) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft
     val foreground = if (wallpaperMode) Color.White else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     fun resolve(index: Int): String {
         val after = alphabet.drop(index).firstOrNull { it in populated }
@@ -73,19 +78,20 @@ internal fun AlphabetRail(
         lastNavigationLabel = destination
         onSelect(destination)
     }
-    BoxWithConstraints(modifier.width(204.dp).fillMaxHeight().absoluteOffset(x = (-8).dp)) {
+    BoxWithConstraints(modifier.width(204.dp).fillMaxHeight().absoluteOffset(x = if (onLeft) 8.dp else (-8).dp)) {
         // Use the reference's lower rail when it fits. Short viewports get the
         // full list height so every glyph has as much vertical room as possible.
         val heightFraction = if (maxHeight * 0.72f / alphabet.size < 14.dp) 1f else 0.72f
         val railHeight = minOf(maxHeight * heightFraction, 24.dp * alphabet.size)
-        BoxWithConstraints(Modifier.fillMaxWidth().height(railHeight).align(AbsoluteAlignment.BottomRight).testTag("alphabet-rail")) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(railHeight).align(bottomEdge).testTag("alphabet-rail")) {
             val density = LocalDensity.current
             val heightPx = with(density) { maxHeight.roundToPx() }
-            Box(Modifier.fillMaxHeight().width(48.dp).align(AbsoluteAlignment.CenterRight)) {
+            Box(Modifier.fillMaxHeight().width(48.dp).align(centerEdge)) {
                 alphabet.forEachIndexed { index, label ->
                     val centerY = (index + 0.5f) / alphabet.size
                     val distance = if (fingerFraction < 0) 9f else abs(centerY - fingerFraction) * alphabet.size
-                    val target = if (fingerFraction < 0) 0f else -120f * exp(-0.02f * distance * distance)
+                    val target = if (fingerFraction < 0) 0f
+                        else (if (onLeft) 120f else -120f) * exp(-0.02f * distance * distance)
                     val shift by animateFloatAsState(targetValue = target, animationSpec = tween(180), label = "rail curve")
                     // Round each boundary independently. Column weights distribute all
                     // remainder pixels at the start, drifting labels away from hit slots.
@@ -103,7 +109,7 @@ internal fun AlphabetRail(
                             label,
                             Modifier.absoluteOffset(x = shift.dp).testTag("rail:$label"),
                             color = if (label in populated) foreground else foreground.copy(alpha = 0.38f),
-                            fontWeight = if (label == selected) FontWeight.Bold else FontWeight.Normal,
+                            fontWeight = if (label == (selected ?: currentSection)) FontWeight.Bold else FontWeight.Normal,
                             style = TextStyle(
                                 fontSize = glyphSize,
                                 lineHeight = lineHeight,
@@ -120,14 +126,14 @@ internal fun AlphabetRail(
             val bubbleFraction = fingerFraction
             if (bubbleFraction >= 0f && selected != null) {
                 Box(
-                    Modifier.offset { IntOffset(0, ((bubbleFraction * heightPx) - with(density) { 24.dp.toPx() }).roundToInt().coerceIn(0, (heightPx - with(density) { 48.dp.roundToPx() }).coerceAtLeast(0))) }
-                        .size(48.dp).background(Color(0xFF478FF2), CircleShape).align(AbsoluteAlignment.TopLeft)
+                    Modifier.absoluteOffset { IntOffset(0, ((bubbleFraction * heightPx) - with(density) { 24.dp.toPx() }).roundToInt().coerceIn(0, (heightPx - with(density) { 48.dp.roundToPx() }).coerceAtLeast(0))) }
+                        .size(48.dp).background(Color(0xFF478FF2), CircleShape).align(inwardCorner)
                         .testTag("alphabet-bubble"),
                     contentAlignment = Alignment.Center,
                 ) { Text(selected.orEmpty(), color = Color.White, fontSize = 30.sp, maxLines = 1) }
             }
             Box(
-                Modifier.width(48.dp).fillMaxHeight().align(AbsoluteAlignment.CenterRight).testTag("alphabet-hit-lane")
+                Modifier.width(48.dp).fillMaxHeight().align(centerEdge).testTag("alphabet-hit-lane")
                     .pointerInput(alphabet, populated) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -154,11 +160,11 @@ internal fun AlphabetRail(
                         contentDescription = "Alphabet navigation"
                         customActions = listOf(
                             CustomAccessibilityAction("Next section") {
-                                val current = lastNavigationLabel?.let { alphabet.indexOf(it) } ?: -1
+                                val current = (lastNavigationLabel ?: currentSection)?.let { alphabet.indexOf(it) } ?: -1
                                 chooseIndex((current + 1).coerceAtMost(alphabet.lastIndex)); true
                             },
                             CustomAccessibilityAction("Previous section") {
-                                val current = lastNavigationLabel?.let { alphabet.indexOf(it) } ?: alphabet.lastIndex + 1
+                                val current = (lastNavigationLabel ?: currentSection)?.let { alphabet.indexOf(it) } ?: alphabet.lastIndex + 1
                                 chooseIndex(current - 1); true
                             },
                             CustomAccessibilityAction("Choose section") { chooser = true; true },

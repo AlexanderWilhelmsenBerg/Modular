@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.content.pm.PackageManager
 import android.widget.Toast
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -51,9 +52,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
 import androidx.lifecycle.Lifecycle
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationViewModel
 import io.github.alexanderwilhelmsenberg.modular.ui.OrganizationHomeScreen
+import io.github.alexanderwilhelmsenberg.modular.ui.DrawerPreferences
+import io.github.alexanderwilhelmsenberg.modular.ui.DrawerReachabilitySettings
+import io.github.alexanderwilhelmsenberg.modular.ui.DrawerHinge
 import io.github.alexanderwilhelmsenberg.modular.ui.OrganizationSettingsHost
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceSettingsStore
 import io.github.alexanderwilhelmsenberg.modular.appearance.ThemeStudio
@@ -163,6 +169,7 @@ class MainActivity : ComponentActivity() {
     private var homeIntentGeneration by mutableStateOf(0)
 
     private var settingsVisible by mutableStateOf(false)
+    private var launcherKeyboardHandler: ((KeyEvent) -> Boolean)? = null
     private var selectedModuleComponent by mutableStateOf<String?>(null)
     private var moduleIdentityRevision by mutableStateOf(0)
     private var pendingUninstallPackage: String? = null
@@ -366,6 +373,15 @@ class MainActivity : ComponentActivity() {
                 !settingsVisible,
             )
             setContent {
+                val reachabilityStore = remember { getSharedPreferences("drawer_reachability", MODE_PRIVATE) }
+                var drawerPreferences by remember { mutableStateOf(DrawerPreferences.load(reachabilityStore)) }
+                val windowLayouts = remember {
+                    WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity)
+                }
+                val windowLayout by windowLayouts.collectAsState(initial = null)
+                val drawerHinge = windowLayout?.displayFeatures?.filterIsInstance<FoldingFeature>()
+                    ?.firstOrNull { it.isSeparating && it.orientation == FoldingFeature.Orientation.VERTICAL }
+                    ?.bounds?.let { DrawerHinge(it.left, it.right) }
                 val appearanceTheme by appearanceStore.theme.collectAsState(initial = initialTheme)
                 val appearanceError by appearanceStore.error.collectAsState()
                 val homeAppearance by appearanceStore.settings.collectAsState(initial = initialHomeAppearance)
@@ -621,6 +637,9 @@ class MainActivity : ComponentActivity() {
                                         if (wallpaperActive) androidx.compose.ui.graphics.Color.White
                                         else androidx.compose.material3.MaterialTheme.colorScheme.onSurface)
                                 },
+                                drawerPreferences = drawerPreferences,
+                                drawerHinge = drawerHinge,
+                                onKeyboardHandler = { launcherKeyboardHandler = it },
                                 onWidgetSurfaceVisible = { widgetSurfaceVisible = it },
                                 modulePageContent = { placement, active, onInteractionActiveChange, onNavigate ->
                                     val page = organizationSnapshot.modulePages.firstOrNull { it.placementId == placement }
@@ -969,6 +988,10 @@ class MainActivity : ComponentActivity() {
                                 lifecycleScope.launch { appearanceStore.setTheme(selected) }
                             },
                             appearanceContent = {
+                                DrawerReachabilitySettings(drawerPreferences) { updated ->
+                                    updated.save(reachabilityStore)
+                                    drawerPreferences = updated
+                                }
                                 AppearanceHomeControls(
                                     settings = homeAppearance,
                                     onBackgroundSelected = { value -> lifecycleScope.launch { appearanceStore.setBackground(value) } },
@@ -1191,6 +1214,11 @@ class MainActivity : ComponentActivity() {
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "No browser is available.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!settingsVisible && launcherKeyboardHandler?.invoke(event) == true) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

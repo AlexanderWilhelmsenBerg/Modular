@@ -21,7 +21,7 @@ jobs:
           ref: ${{ inputs.source_sha }}
       - uses: actions/checkout@v4
         with:
-          ref: 215119d712380a5eb22fdc1cbcc559f4b10ef6a4
+          ref: a5d5732bcd078b604704ce41c58edf799a00ddf8
           path: glance-api
           sparse-checkout: |
             module-api

@@ -37,10 +37,10 @@ internal class AndroidIconPacks(context: Context) {
     fun names(pack: IconPackRef): List<String> = index(pack)?.drawables.orEmpty()
 
     fun load(key: AppKey, pack: IconPackRef?, override: StudioIconOverride?, size: Int): Drawable? {
-        val icon = if (override != null) override.icon else pack?.let { selected ->
+        val icon = (if (override != null) override.icon else pack?.let { selected ->
             val activity = ComponentName(key.packageName, key.activityName).flattenToString()
             index(selected)?.activities?.get(activity)?.let { PackedIconRef(selected, it) }
-        } ?: return null
+        }) ?: return null
         return load(icon, size)
     }
 
@@ -54,7 +54,7 @@ internal class AndroidIconPacks(context: Context) {
         val value = TypedValue()
         resources.getValue(id, value, true)
         if (value.resourceId != id) return null
-        return when (value.string?.substringAfterLast('.')) {
+        return when (value.string?.toString()?.substringAfterLast('.')) {
             "png", "webp", "jpg", "jpeg" -> decodeRaster(resources, id, size)
             "xml" -> resources.getXml(id).use { xml ->
                 if (boundedVector(xml)) resources.getDrawable(id, null) else null

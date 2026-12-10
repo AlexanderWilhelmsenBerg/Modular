@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.widgets.WIDGET_STACK_CONTROLS_DP
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridCell
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import io.github.alexanderwilhelmsenberg.modular.workspace.withLayoutOf
 import kotlinx.coroutines.launch
@@ -81,13 +81,13 @@ internal fun WidgetSlotSurface(
                 }
             }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { page(-1) }, enabled = index > 0,
-                modifier = Modifier.width(32.dp).semantics { contentDescription = "Previous widget" }) {
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Previous widget" }) {
                 Text("‹", style = MaterialTheme.typography.titleLarge)
             }
             Text("${index + 1}/${slot.members.size}", style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.semantics { contentDescription = "Widget ${index + 1} of ${slot.members.size}" })
             IconButton(onClick = { page(1) }, enabled = index < slot.members.lastIndex,
-                modifier = Modifier.width(32.dp).semantics { contentDescription = "Next widget" }) {
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Next widget" }) {
                 Text("›", style = MaterialTheme.typography.titleLarge)
             }
         }
@@ -99,6 +99,7 @@ internal fun WidgetSlotEditor(
     slot: WorkspaceWidgetSlot,
     label: (String) -> String,
     onAdd: () -> Unit,
+    previewUnstack: (WorkspaceWidgetSlot) -> List<WidgetGridCell>,
     onSave: suspend (WorkspaceWidgetSlot, List<String>, Boolean) -> Result<Unit>,
     onDismiss: () -> Unit,
 ) {
@@ -123,7 +124,12 @@ internal fun WidgetSlotEditor(
                     }
                 }
                 if (draft.isEmpty()) Text("Done will remove this widget slot.")
-                if (unstack) Text("Done will place the other widgets in available grid cells on this screen.")
+                if (unstack) {
+                    Text("Placement after unstacking", style = MaterialTheme.typography.titleSmall)
+                    previewUnstack(slot).forEach { cell ->
+                        Text("${label(cell.widget.placementId)} · Row ${cell.row + 1}, column ${cell.column + 1}")
+                    }
+                }
                 if (draft == slot.members && !unstack) {
                     TextButton(onClick = onAdd, enabled = !busy && draft.size < WorkspaceWidgetSlot.MAX_MEMBERS) {
                         Text("Add widget")

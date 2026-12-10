@@ -79,6 +79,7 @@ internal fun HomeAppList(
     catalogError: String?,
     isRefreshing: Boolean,
     onOpenFeaturedSettings: (() -> Unit)?,
+    notificationPreview: @Composable (LaunchableApp) -> Unit = {},
     featuredNeedsPermission: Boolean,
     onOpenFeaturedManagement: (() -> Unit)?,
     featuredMessage: String?,
@@ -131,7 +132,10 @@ internal fun HomeAppList(
                         onOrganizeApp = onOrganizeApp,
                         onClick = { onLaunch(app) },
                     ) }
-                    if (appRowContent != null) appRowContent(app, row) else row()
+                    Column {
+                        if (appRowContent != null) appRowContent(app, row) else row()
+                        if (entry.featured && app.enabled && !quiet) notificationPreview(app)
+                    }
                 }
                 is HomeListEntry.Folder -> FolderShortcut(entry.folder, wallpaperMode, onOpenFolder, onEditFolder, onFolderPress, onFolderBounds)
                 is HomeListEntry.PageTitle -> Text(entry.title, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), color = foreground, style = MaterialTheme.typography.titleLarge)

@@ -32,7 +32,8 @@ internal enum class UpdateProduct(
     HOME_ASSISTANT("Home Assistant", ".addon.homeassistant", "addon-home-assistant"),
     PROXMOX("Proxmox", ".addon.proxmox", "addon-proxmox"),
     CALENDAR("Calendar", ".addon.calendar", "addon-calendar", catalogVersion = 2),
-    WEATHER("Weather", ".addon.weather", "addon-weather", catalogVersion = 2);
+    WEATHER("Weather", ".addon.weather", "addon-weather", catalogVersion = 2),
+    NOTIFICATIONS("Notifications & Media", ".addon.notifications", "addon-notifications", catalogVersion = 2);
 
     fun packageName(channel: UpdateChannel) = BASE_PACKAGE + suffix + channel.packageSuffix
     fun assetName(channel: UpdateChannel) = "$filePrefix-${channel.assetSuffix}.apk"

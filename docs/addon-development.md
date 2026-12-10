@@ -4,11 +4,11 @@ Modular add-ons are separately installed Android APKs. They expose a service ove
 
 ## Obtain the API
 
-The Android libraries use module-api 0.4.2 and module-sdk 0.4.3.
+The Android libraries use module-api 0.4.3 and module-sdk 0.4.4.
 
 ```kotlin
-implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.2")
-implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.3")
+implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.3")
+implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.4")
 ```
 
 Android CI publishes the release API/SDK libraries as the Maven-layout `modular-addon-sdk` artifact. Download it from a successful Android CI run and extract it into a directory such as `sdk-repository`. Point a Maven repository in your add-on's Gradle settings at the extracted directory. The standalone example takes it through `-PmodularSdkRepository=/absolute/path/to/sdk-repository`. This is a local artifact source; no Core source checkout or `project(":module-api")` dependency is needed. Android Gradle Plugin 9.4.1, Gradle 9.6, Java 17, compile SDK 37, and min SDK 29 match this release.

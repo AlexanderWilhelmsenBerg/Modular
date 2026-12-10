@@ -51,6 +51,7 @@ jobs:
           :addon-most-used:testDebugUnitTest
           :addon-calendar:testDebugUnitTest
           :addon-weather:testDebugUnitTest
+          :addon-notifications:testDebugUnitTest
           --stacktrace
 
       - name: Lint
@@ -69,6 +70,7 @@ jobs:
           :addon-most-used:lintDebug
           :addon-calendar:lintDebug
           :addon-weather:lintDebug
+          :addon-notifications:lintDebug
           --stacktrace
 
       - name: Assemble debug and test APKs
@@ -84,6 +86,7 @@ jobs:
           :addon-most-used:assembleDebug
           :addon-calendar:assembleDebug
           :addon-weather:assembleDebug
+          :addon-notifications:assembleDebug
           :test-community-module:assembleDebug
           --stacktrace
 

@@ -45,6 +45,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.alexanderwilhelmsenberg.modular.R
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchClient
+import io.github.alexanderwilhelmsenberg.modular.capabilities.CapabilityRoute
+import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherNotificationsClient
+import io.github.alexanderwilhelmsenberg.modular.moduleapi.NotificationPreviewContract
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.alexanderwilhelmsenberg.modular.capabilities.LauncherSearchSource
 import io.github.alexanderwilhelmsenberg.modular.capabilities.ProviderSearchAction
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContract
@@ -95,6 +101,9 @@ internal fun OrganizationHomeScreen(
     shortcuts: AndroidLauncherShortcuts? = null,
     shortcutHost: Boolean = false,
     trailingPopupAccess: Boolean = false,
+    notificationClient: LauncherNotificationsClient? = null,
+    notificationRoute: CapabilityRoute? = null,
+    notificationProfile: Long = -1L,
     showAppIcons: Boolean = true,
     wallpaperMode: Boolean = false,
     wallpaperDimmingPercent: Int = 35,
@@ -320,6 +329,39 @@ internal fun OrganizationHomeScreen(
         (projection.appListFolders + projection.mostUsedFolders).mapTo(HashSet()) { it.definition.id }
     }
     var searchAppAction by remember { mutableStateOf<LaunchableApp?>(null) }
+    val previewPackages = buildList {
+        if (vertical.progress == 1f && drawerPageName == "home" && !searchVisible && sorterController == null) {
+            featuredApps?.let(projection::filterDirectStarred).orEmpty().forEach { app ->
+                if (app.enabled && app.key.profileSerial == notificationProfile && app.key in eligibleByKey)
+                    add(app.key.packageName)
+            }
+        }
+        showAppPopup?.key?.takeIf { it.profileSerial == notificationProfile && it in eligibleByKey }
+            ?.let { add(it.packageName) }
+    }.distinct().take(NotificationPreviewContract.MAX_PACKAGES)
+    var notificationPreviews by remember(notificationRoute, previewPackages) {
+        mutableStateOf(emptyMap<String, NotificationPreviewContract.Summary>())
+    }
+    val notificationLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(notificationClient, notificationRoute, previewPackages, notificationLifecycle) {
+        if (notificationClient != null && notificationRoute != null && previewPackages.isNotEmpty()) {
+            notificationLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    notificationClient.summaries(notificationRoute, previewPackages).collect { list ->
+                        notificationPreviews = list.associateBy { it.packageName }
+                    }
+                } finally {
+                    notificationPreviews = emptyMap()
+                }
+            }
+        }
+    }
+    fun openNotification(summary: NotificationPreviewContract.Summary) {
+        if (notificationClient != null && notificationRoute != null) scope.launch {
+            if (notificationClient.open(notificationRoute, summary)) showAppPopup = null
+            else Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
+        }
+    }
     var editPopup by remember { mutableStateOf<PopupOwner?>(null) }
     var editingWidgetSlotId by remember { mutableStateOf<String?>(null) }
     val widgetsByPlacement = remember(snapshot.widgets) { snapshot.widgets.associateBy { it.placementId } }
@@ -368,11 +410,13 @@ internal fun OrganizationHomeScreen(
         }
     }
     val openCurrentPopup by rememberUpdatedState(::openPopup)
-    val popupAccess = remember(shortcuts, shortcutHost, trailingPopupAccess, snapshot.popups, snapshot.widgetSlots, sorterController) {
+    val popupAccess = remember(shortcuts, shortcutHost, trailingPopupAccess, snapshot.popups, snapshot.widgetSlots, sorterController,
+        notificationPreviews, notificationProfile) {
         shortcuts?.takeIf { sorterController == null }?.let {
             val owners = snapshot.popups.mapTo(HashSet()) { popup -> popup.owner }
             owners.addAll(snapshot.widgetSlots.mapNotNull { slot -> slot.popup })
-            PopupAccess(it, shortcutHost, trailingPopupAccess, { key -> PopupOwner.App(key) in owners },
+            PopupAccess(it, shortcutHost, trailingPopupAccess, { key -> PopupOwner.App(key) in owners ||
+                (key.profileSerial == notificationProfile && key.packageName in notificationPreviews) },
                 { owner -> openCurrentPopup(owner) }, { owner -> editPopup = owner }, { app -> shortcutApp = app })
         }
     }
@@ -694,6 +738,13 @@ internal fun OrganizationHomeScreen(
                             wallpaperDimmingPercent = wallpaperDimmingPercent,
                             featuredApps = if (category == null)
                                 featuredApps?.let(projection::filterDirectStarred) else null,
+                            notificationPreview = { app ->
+                                if (app.key.profileSerial == notificationProfile) {
+                                    notificationPreviews[app.key.packageName]?.let { summary ->
+                                        NotificationPreviewRow(summary, wallpaperMode, ::openNotification)
+                                    }
+                                }
+                            },
                             pinnedAppKeys = pinnedAppKeys, featuredMessage = featuredMessage,
                             featuredNeedsPermission = featuredNeedsPermission,
                             onOpenFeaturedSettings = onOpenFeaturedSettings,
@@ -1015,6 +1066,11 @@ internal fun OrganizationHomeScreen(
         showAppPopup?.let { owner ->
             LauncherActionSheet(title(owner), { showAppPopup = null }) {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    if (owner.key.profileSerial == notificationProfile) {
+                        notificationPreviews[owner.key.packageName]?.let { preview ->
+                            NotificationPreviewRow(preview, wallpaperMode = false, ::openNotification)
+                        }
+                    }
                     PopupItemRows(snapshot.popups.firstOrNull { it.owner == owner }?.items.orEmpty(),
                         eligibleApps, shortcuts) { item -> showAppPopup = null; selectPopupItem(item) }
                     renderPopupWidget(owner)

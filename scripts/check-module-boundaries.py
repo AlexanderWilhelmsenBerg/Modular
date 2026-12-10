@@ -13,7 +13,8 @@ def check(root: Path, apk: Path | None = None) -> list[str]:
                      "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant",
                      "io.github.alexanderwilhelmsenberg.modular.addon.proxmox",
                      "io.github.alexanderwilhelmsenberg.modular.addon.calendar",
-                     "io.github.alexanderwilhelmsenberg.modular.addon.weather")
+                     "io.github.alexanderwilhelmsenberg.modular.addon.weather",
+                     "io.github.alexanderwilhelmsenberg.modular.addon.notifications")
     for module in ("app", "module-api", "module-sdk"):
         source = root / module / "src/main"
         for file in source.rglob("*"):
@@ -23,7 +24,7 @@ def check(root: Path, apk: Path | None = None) -> list[str]:
                 failures.append(f"Feature-specific code reference in {file.relative_to(root)}")
         gradle = (root / module / "build.gradle.kts").read_text()
         for private_module in ("module-files-ui", "addon-files", "module-web-ui", "addon-home-assistant",
-                               "addon-proxmox", "addon-calendar", "addon-weather"):
+                               "addon-proxmox", "addon-calendar", "addon-weather", "addon-notifications"):
             if f'project(":{private_module}")' in gradle:
                 failures.append(f"{module} depends on private add-on module {private_module}")
     host = (root / "app/src/main/java/io/github/alexanderwilhelmsenberg/modular/ui/ModuleWorkspacePage.kt").read_text()

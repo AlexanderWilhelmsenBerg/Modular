@@ -36,6 +36,6 @@ android {
 }
 
 dependencies {
-    implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.2")
-    implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.3")
+    implementation("io.github.alexanderwilhelmsenberg.modular:module-api:0.4.3")
+    implementation("io.github.alexanderwilhelmsenberg.modular:module-sdk:0.4.4")
 }

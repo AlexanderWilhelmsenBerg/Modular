@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,6 +54,33 @@ import kotlin.math.abs
 /** Tests Android's real widget binding, measured grid cells, and persisted placement. */
 class WidgetGridIntegrationTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test fun pagingAStackKeepsItsCellAndOnlyAttachesTheSelectedProvider() = withFixture { fixture ->
+        val first = fixture.add(GridFixtureSmallProvider::class.java)
+        fixture.placeAtStart(listOf(first))
+        val before = fixture.cell(first.appWidgetId)
+        nativeLongPress(first.appWidgetId)
+        rule.onNodeWithTag("workspace-menu-widget-stack").performClick()
+        fixture.chooseProvider(GridFixtureSmallProvider::class.java)
+        rule.waitUntil(15_000) { fixture.snapshot().widgetSlots.any { it.anchorId == first.placementId } }
+        val saved = fixture.snapshot()
+        val slot = saved.widgetSlots.single { it.anchorId == first.placementId }
+        val second = saved.widgets.single { it.placementId == slot.members.last() }
+        rule.onNodeWithTag("workspace-widget:${second.appWidgetId}").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Next widget").performClick()
+        rule.waitUntil(15_000) {
+            fixture.snapshot().widgetSlots.single { it.id == slot.id }.selected == second.placementId
+        }
+        rule.onNodeWithTag("workspace-widget:${first.appWidgetId}").assertDoesNotExist()
+        rule.onNodeWithTag("workspace-widget:${second.appWidgetId}").assertIsDisplayed()
+        val after = fixture.cell(first.appWidgetId)
+        fixture.assertNear("stack width", after.width, before.width / fixture.density)
+        fixture.assertNear("stack height", after.height, before.height / fixture.density)
+        rule.activityRule.scenario.recreate()
+        fixture.waitForHome()
+        rule.onNodeWithTag("workspace-widget:${second.appWidgetId}").assertIsDisplayed()
+        rule.onNodeWithTag("workspace-widget:${first.appWidgetId}").assertDoesNotExist()
+    }
 
     @Test fun advertisedFourByFourOccupiesFourRowsAndReportsTheAllocatedSize() = withFixture { fixture ->
         val widget = fixture.add(GridFixtureLargeProvider::class.java)
@@ -424,16 +452,20 @@ class WidgetGridIntegrationTest {
         fun add(providerClass: Class<*>): WorkspaceWidget {
             val provider = ComponentName(test, providerClass).flattenToString()
             val before = snapshot().widgets.map { it.appWidgetId }.toSet()
-            val tag = "widget-provider:$provider"
             rule.onNodeWithTag("workspace-home").performScrollToIndex(0)
             rule.onNodeWithTag("workspace-empty-edit-space").performTouchInput { longClick() }
             rule.onNodeWithTag("workspace-menu-add-widget").performClick()
-            rule.onNodeWithTag("widget-provider-list").performScrollToNode(hasTestTag(tag))
-            rule.onNodeWithTag(tag).performClick()
+            chooseProvider(providerClass)
             rule.waitUntil(15_000) {
                 snapshot().widgets.any { it.provider == provider && it.appWidgetId !in before }
             }
             return snapshot().widgets.single { it.provider == provider && it.appWidgetId !in before }
+        }
+
+        fun chooseProvider(providerClass: Class<*>) {
+            val tag = "widget-provider:${ComponentName(test, providerClass).flattenToString()}"
+            rule.onNodeWithTag("widget-provider-list").performScrollToNode(hasTestTag(tag))
+            rule.onNodeWithTag(tag).performClick()
         }
 
         fun placeAtStart(widgets: List<WorkspaceWidget>) {

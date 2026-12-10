@@ -142,6 +142,7 @@ internal fun HomeAppList(
     bottomPadding: androidx.compose.ui.unit.Dp = 12.dp,
 ) {
     val foreground = if (wallpaperMode) Color.White else MaterialTheme.colorScheme.onSurface
+    val trailingLabelPadding = if (geometry == null) 52.dp else 8.dp
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("home-list").then(if (enableReachability) Modifier.nestedScroll(remember(reachability, listState) { reachability.nestedScroll(listState) }) else Modifier),
         state = listState,
@@ -162,7 +163,7 @@ internal fun HomeAppList(
                     val app = entry.app
                     val quiet = app.key.profileSerial in pausedProfiles
                     val icon = if (showIcons) iconForApp(app) else null
-                    val row: @Composable () -> Unit = { HomeAppRow(
+                    val appRow: @Composable () -> Unit = { HomeAppRow(
                         app = app,
                         enabled = app.enabled && !quiet,
                         unavailabilityReason = if (quiet) "Profile paused" else null,
@@ -176,14 +177,18 @@ internal fun HomeAppList(
                         onRenameApp = onRenameApp,
                         onHideApp = onHideApp,
                         onOrganizeApp = onOrganizeApp,
+                        trailingLabelPadding = trailingLabelPadding,
                         onClick = { onLaunch(app) },
                     ) }
                     Column {
-                        if (appRowContent != null) appRowContent(app, row) else row()
+                        if (appRowContent != null) appRowContent(app, appRow) else appRow()
                         if (entry.featured && app.enabled && !quiet) notificationPreview(app)
                     }
                 }
-                is HomeListEntry.Folder -> FolderShortcut(entry.folder, wallpaperMode, onOpenFolder, onEditFolder, onFolderPress, onFolderBounds)
+                is HomeListEntry.Folder -> FolderShortcut(
+                    entry.folder, wallpaperMode, onOpenFolder, onEditFolder, onFolderPress, onFolderBounds,
+                    trailingLabelPadding = trailingLabelPadding,
+                )
                 is HomeListEntry.PageTitle -> Text(entry.title, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), color = foreground, style = MaterialTheme.typography.titleLarge)
                 is HomeListEntry.Notice -> Text(entry.message, Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = foreground.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium)
                 HomeListEntry.Error -> Column(Modifier.fillMaxWidth().padding(16.dp)) {

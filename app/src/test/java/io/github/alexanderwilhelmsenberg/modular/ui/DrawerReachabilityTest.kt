@@ -39,6 +39,14 @@ class DrawerReachabilityTest {
         assertEquals(2, drawerGeometry(950.dp, AlphabetSide.RIGHT, true, 1f, null, null).columns)
     }
 
+    @Test fun hingeCanIntersectTheRailOrDivideTheWindowHorizontally() {
+        val drawer = drawerGeometry(400.dp, AlphabetSide.LEFT, true, 1f, 40.dp, 74.dp)
+        assertEquals(74.dp, drawer.left.left)
+        assertEquals(DrawerVerticalInsets(top = 300.dp), drawerVerticalInsets(720.dp, 280.dp, 300.dp))
+        assertEquals(DrawerVerticalInsets(bottom = 290.dp), drawerVerticalInsets(720.dp, 430.dp, 450.dp))
+        assertEquals(DrawerVerticalInsets(), drawerVerticalInsets(720.dp, null, null))
+    }
+
     @Test fun pairedDrawerRowsKeepAlphabetAndFeaturedBoundaries() {
         val alpha = HomeListEntry.Header("A")
         val beta = HomeListEntry.Header("B")

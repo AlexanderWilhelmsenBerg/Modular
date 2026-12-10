@@ -53,6 +53,13 @@ internal fun WorkspaceWidget.withLayoutOf(anchor: WorkspaceWidget): WorkspaceWid
     gridColumn = anchor.gridColumn, gridRow = anchor.gridRow,
 )
 
+/** Keep the anchor in place while the page's existing first-fit algorithm positions former members. */
+internal fun List<WorkspaceWidget>.unstack(slot: WorkspaceWidgetSlot): List<WorkspaceWidget> = map { widget ->
+    if (widget.placementId != slot.anchorId && widget.placementId in slot.members)
+        widget.copy(gridColumn = -1, gridRow = -1)
+    else widget
+}
+
 /** Keep the original cell and order when its anchor is removed. */
 internal fun retainedWidgetSlots(
     previous: List<WorkspaceWidget>,

@@ -64,6 +64,7 @@ import io.github.alexanderwilhelmsenberg.modular.appearance.WallpaperHomeScrim
 import io.github.alexanderwilhelmsenberg.modular.organization.*
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
+import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridCell
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetLayoutLimits
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -127,6 +128,7 @@ internal fun OrganizationHomeScreen(
     onAddStackMember: (WorkspaceWidget) -> Unit = {},
     onAddPopupWidget: (PopupOwner) -> Unit = {},
     onSelectWidgetSlotMember: (String, String) -> Unit = { _, _ -> },
+    previewWidgetUnstack: (WorkspaceWidgetSlot) -> List<WidgetGridCell> = { emptyList() },
     onSaveWidgetSlot: suspend (WorkspaceWidgetSlot, List<String>, Boolean) -> Result<Unit> =
         { _, _, _ -> Result.failure(IllegalStateException("Widget editing is unavailable")) },
     onSaveWidgetGrid: suspend (Int, Int, Int, Int, Int) -> Result<Unit> = { _, _, _, _, _ -> Result.success(Unit) },
@@ -1117,7 +1119,8 @@ internal fun OrganizationHomeScreen(
                 if (popup != null) onAddPopupWidget(popup)
                 else widgetsByPlacement[slot.anchorId]?.let(onAddStackMember)
             },
-            onSave = onSaveWidgetSlot, onDismiss = { editingWidgetSlotId = null })
+            previewUnstack = previewWidgetUnstack, onSave = onSaveWidgetSlot,
+            onDismiss = { editingWidgetSlotId = null })
     } }
     if (setupSorter) OrganizationSorterSetup(snapshot, runtime,
         onStart = { left, right -> setupSorter = false; onStartSorter(left, right) },

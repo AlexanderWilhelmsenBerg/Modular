@@ -55,8 +55,8 @@ class DrawerReachabilityIntegrationTest {
 
     private fun press(key: Int, modifiers: Int) {
         val now = android.os.SystemClock.uptimeMillis()
-        rule.runOnIdle {
-            assertTrue(rule.activity.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, modifiers)))
-        }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.sendKeySync(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0, modifiers))
+        instrumentation.sendKeySync(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0, modifiers))
     }
 }

@@ -1150,10 +1150,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!settingsVisible && launcherKeyboardHandler?.invoke(event) == true) return true
-        return super.dispatchKeyEvent(event)
-    }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        handleLauncherKey(event) || super.onKeyDown(keyCode, event)
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        handleLauncherKey(event) || super.onKeyShortcut(keyCode, event)
+
+    private fun handleLauncherKey(event: KeyEvent): Boolean =
+        !settingsVisible && launcherKeyboardHandler?.invoke(event) == true
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("homeSearchQuery", homeSearchQuery)

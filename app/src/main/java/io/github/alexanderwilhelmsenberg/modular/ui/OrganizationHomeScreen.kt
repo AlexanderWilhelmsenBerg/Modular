@@ -256,6 +256,7 @@ internal fun OrganizationHomeScreen(
                     drawerRequestSerial += 1
                     railJumpPage = HomePageId.Home
                     railJump = null
+                    selectedRailSection = null
                     railJumpSerial += 1
                     listState.requestScrollToItem(0)
                     activeDrawerList = listState

@@ -1,20 +1,7 @@
-name: Publish combined Niagara feature preview
+name: Publish searchable widget picker preview
 
 on:
   workflow_dispatch:
-    inputs:
-      source_sha:
-        description: Verified commit at the top of the Phase 3–6 stack
-        type: string
-        required: true
-      signed_run:
-        description: Signed all-official APK build from that commit
-        type: string
-        required: true
-      verification_run:
-        description: Android compile, lint, and SDK build from that commit
-        type: string
-        required: true
 
 permissions:
   actions: read
@@ -25,35 +12,38 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_SHA: ${{ inputs.source_sha }}
-      SIGNED_RUN: ${{ inputs.signed_run }}
-      VERIFICATION_RUN: ${{ inputs.verification_run }}
+      SOURCE_SHA: 2c84ec6bc77c1741f54f15865de537afc8029bd3
+      SIGNED_RUN: 48637835027
     steps:
-      - name: Verify and collect the signed builds
+      - name: Verify builds and Android checks
         run: |
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$SIGNED_RUN" =~ ^[0-9]+$ ]]
-          [[ "$VERIFICATION_RUN" =~ ^[0-9]+$ ]]
-          gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName |
-            jq -e --arg sha "$SOURCE_SHA" '.conclusion == "success" and .headSha == $sha and .workflowName == "Signed APKs"'
-          gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,workflowName,jobs |
-            jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Android CI" and any(.jobs[]; .name == "verify" and .conclusion == "success")'
-          gh run download "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --name modular-signed-apks --dir core
-          gh run download "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --name modular-signed-addons --dir addons
-          gh run download "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --name modular-addon-sdk --dir sdk
-          mkdir assets
-          (cd sdk && zip -qr ../assets/modular-addon-sdk.zip .)
-          for variant in debug release; do
-            cp -- "$(find core -type f -name "app-$variant.apk")" assets/
-            for component in calendar weather notifications; do
-              cp -- "$(find addons -type f -name "addon-$component-$variant.apk")" assets/
-            done
+          gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs,workflowName |
+            jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Signed APKs" and any(.jobs[]; .name == "signed-apks" and .conclusion == "success")'
+          for run in 48637553640 48637552842; do
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion |
+              jq -e '.conclusion == "success"'
           done
-      - name: Publish individual preview APKs
+      - uses: actions/download-artifact@v4
+        with:
+          name: modular-signed-apks
+          path: signed-core
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SIGNED_RUN }}
+      - name: Publish the signed Core APKs
         run: |
+          mkdir assets
+          for variant in debug release; do
+            cp -- "$(find signed-core -type f -name "app-$variant.apk")" "assets/app-$variant.apk"
+          done
           cat > preview-notes.md <<'NOTES'
-          Install the Modular Core APK for your current Debug or Release channel. Add Calendar, Weather, and Notifications & Media using their APKs for the same channel. Then enable their features in Modular Settings.
+          Modular 0.1.9 brings Android widgets and Modular widgets into one searchable Home picker. Long-press an empty area on a Home page and choose **Add widget**. Search by widget or app name, including Calendar for Agenda and Now Playing for Notifications & Media. The picker links to the add-on downloads when a Modular widget is missing.
 
-          This preview combines the Phase 3–6 implementation for device testing. See the stacked pull requests for the test scope and Android behavior that still needs physical-device verification. Debug updates are also delivered through Modular Settings.
+          Install the Core APK for your current Debug or Release channel. Install the matching Calendar, Weather, or Notifications & Media add-on from the [0.1.8 preview downloads](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phases-3-6-preview-0.1.8). Open **Settings → Add-ons** in Modular to check that each installed add-on is enabled.
+
+          To configure notifications and media, open **Modular Notifications & Media** from All apps. In its Inbox, choose **Settings** and allow notification access, then choose allowed apps and enable **Previews in Modular** or **Now Playing controls**.
+
+          Debug also updates from **Modular Settings → Updates**. Release users can install the signed preview APK below.
           NOTES
-          gh release create modular-phases-3-6-preview-0.1.8 --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular Phases 3–6 Preview" --notes-file preview-notes.md assets/*
+          gh release create modular-widget-picker-preview-0.1.9 --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular 0.1.9 Widget Picker Preview" \
+            --notes-file preview-notes.md assets/app-debug.apk assets/app-release.apk

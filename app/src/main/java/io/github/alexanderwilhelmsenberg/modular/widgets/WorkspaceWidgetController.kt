@@ -33,6 +33,12 @@ import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationLimits
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
+import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridCell
+import io.github.alexanderwilhelmsenberg.modular.workspace.unstack
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationSnapshot
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
 import io.github.alexanderwilhelmsenberg.modular.workspace.calculateWidgetAreaGeometry
 import io.github.alexanderwilhelmsenberg.modular.workspace.gridSpanHeightDp
 import io.github.alexanderwilhelmsenberg.modular.workspace.gridSpanWidthDp
@@ -46,6 +52,7 @@ import kotlin.math.ceil
 import kotlin.math.min
 
 internal const val HOST_ID = 0x4d4f44
+internal const val WIDGET_STACK_CONTROLS_DP = 40
 private const val STAGE_EXPIRY_MS = 24L * 60 * 60 * 1000
 
 /** Provider content limits in dp; saved widget padding is outside these bounds. */
@@ -82,6 +89,10 @@ class WorkspaceWidgetController internal constructor(
     private var finishingNewId: Int? = null
     var pickerPageId by mutableStateOf<String?>(null)
         private set
+    private var pickerAnchor: String? = null
+    private var pickerPopup: PopupOwner? = null
+    internal val workspacePickerPageId: String?
+        get() = pickerPageId?.takeIf { pickerAnchor == null && pickerPopup == null }
     var pendingRecovery by mutableStateOf(false)
         private set
 
@@ -197,6 +208,18 @@ class WorkspaceWidgetController internal constructor(
     }
 
     fun addWidget(pageId: String) {
+        startPicker(pageId, null, null)
+    }
+
+    internal fun addStackMember(widget: WorkspaceWidget) {
+        startPicker(widget.pageId, widget.placementId, null)
+    }
+
+    internal fun addPopupWidget(owner: PopupOwner) {
+        startPicker(WorkspacePageId.HOME, null, owner)
+    }
+
+    private fun startPicker(pageId: String, anchor: String?, popup: PopupOwner?) {
         val stage = runCatching { journal.read() }.getOrElse {
             message("Could not read widget setup state")
             return
@@ -205,9 +228,15 @@ class WorkspaceWidgetController internal constructor(
             pendingRecovery = true
             return
         }
+        pickerAnchor = anchor
+        pickerPopup = popup
         pickerPageId = pageId
     }
-    fun dismissPicker() { pickerPageId = null }
+    fun dismissPicker() {
+        pickerPageId = null
+        pickerAnchor = null
+        pickerPopup = null
+    }
 
     fun dismissPendingRecovery() { pendingRecovery = false }
 
@@ -248,12 +277,14 @@ class WorkspaceWidgetController internal constructor(
 
     fun chooseProvider(info: AppWidgetProviderInfo) {
         val page = pickerPageId ?: return
-        pickerPageId = null
-        bindProvider(info, page)
+        val anchor = pickerAnchor
+        val popup = pickerPopup
+        dismissPicker()
+        bindProvider(info, page, anchorPlacementId = anchor, popup = popup)
     }
 
     private fun bindProvider(info: AppWidgetProviderInfo, page: String, replacementId: Int? = null,
-        profileSerial: Long? = null) {
+        profileSerial: Long? = null, anchorPlacementId: String? = null, popup: PopupOwner? = null) {
         if (currentHostToken.isEmpty()) {
             message("Widget host storage is unavailable")
             return
@@ -274,7 +305,7 @@ class WorkspaceWidgetController internal constructor(
         val provider = info.provider.flattenToString()
         try {
             journal.write(WidgetStage(id, provider, page, WidgetStage.Phase.BIND, System.currentTimeMillis(),
-                replacementId, profileSerial))
+                replacementId, profileSerial, anchorPlacementId, popup))
             if (manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) onBound(id, info)
             else launchBind?.invoke(Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -366,22 +397,46 @@ class WorkspaceWidgetController internal constructor(
                     OrganizationLimits.MIN_WIDGET_HEIGHT_DP,
                     limits.maxContentHeightDp.coerceIn(OrganizationLimits.MIN_WIDGET_HEIGHT_DP,
                         OrganizationLimits.MAX_WIDGET_HEIGHT_DP))
-                val result = edit { current ->
+                val result = editSnapshot { snapshot ->
+                    val current = snapshot.widgets
                     if (!resultMatchesStage(id, journal.read()) || current.any { it.appWidgetId == id }) {
-                        current
+                        emptyList()
                     } else if (stage.replacementId != null) {
-                        current.map { widget ->
+                        val updated = current.map { widget ->
                             if (widget.appWidgetId == stage.replacementId && widget.provider == stage.provider &&
                                 widget.restoreProfileSerial == stage.profileSerial) {
                                 widget.copy(appWidgetId = id, hostToken = currentHostToken, restoreProfileSerial = null)
                             } else widget
                         }
+                        listOf(OrganizationEdit.SetWidgets(updated))
                     } else {
-                        current + WorkspaceWidget(id, stage.pageId, stage.provider, initialHeight, currentHostToken,
-                            columnSpan = span.columnSpan, rowSpan = span.rowSpan)
+                        val widget = WorkspaceWidget(id, stage.pageId, stage.provider, initialHeight, currentHostToken,
+                            columnSpan = span.columnSpan, rowSpan = span.rowSpan,
+                            placementId = OrganizationStore.newId())
+                        val slot = when {
+                            stage.popup != null -> snapshot.widgetSlots.firstOrNull { it.popup == stage.popup }
+                                ?: WorkspaceWidgetSlot.single(widget, stage.popup)
+                            stage.anchorPlacementId != null -> {
+                                val anchor = current.firstOrNull { it.placementId == stage.anchorPlacementId }
+                                    ?: error("This widget has been removed.")
+                                snapshot.slotFor(anchor)
+                            }
+                            else -> null
+                        }
+                        val edits = listOf(OrganizationEdit.SetWidgets(current + widget))
+                        if (slot == null) edits else {
+                            val updated = if (widget.placementId in slot.members) slot else {
+                                require(slot.members.size < WorkspaceWidgetSlot.MAX_MEMBERS) { "This stack is full." }
+                                require(fitsStack(snapshot, slot, limits)) {
+                                    "This widget does not fit the stack. Try a larger widget slot or add it separately."
+                                }
+                                slot.copy(members = slot.members + widget.placementId)
+                            }
+                            edits + OrganizationEdit.SetWidgetSlots(snapshot.widgetSlots.filterNot { it.id == slot.id } + updated)
+                        }
                     }
                 }
-                val saved = result && store.currentSnapshot().widgets.any {
+                val saved = result.isSuccess && store.currentSnapshot().widgets.any {
                     it.appWidgetId == id && it.hostToken == currentHostToken
                 }
                 if (saved) {
@@ -390,13 +445,92 @@ class WorkspaceWidgetController internal constructor(
                     }
                 } else {
                     cancelNew(id)
-                    message("Could not save widget placement")
+                    message(result.exceptionOrNull()?.message ?: "Could not save widget placement")
                 }
             } finally {
                 finishingNewId = null
             }
         }
     }
+
+    private fun fitsStack(snapshot: OrganizationSnapshot, slot: WorkspaceWidgetSlot, newLimits: WidgetLayoutLimits): Boolean {
+        val anchor = snapshot.widgets.first { it.placementId == slot.anchorId }
+        val limits = slot.members.map { member ->
+            val widget = snapshot.widgets.first { it.placementId == member }
+            layoutLimits(widget) ?: return false
+        } + newLimits
+        val preferences = snapshot.workspacePreferences
+        val screenWidth = context.resources.configuration.screenWidthDp
+        val geometry = calculateWidgetAreaGeometry(screenWidth, preferences)
+        val (width, height) = if (slot.popup == null) {
+            val grid = packWidgetGrid(snapshot.visibleWidgets.filter { it.pageId == anchor.pageId }, preferences, geometry) { widget ->
+                layoutLimits(widget)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
+            }
+            val cell = grid.cells.first { it.widget.placementId == anchor.placementId }
+            cell.widthDp to cell.heightDp
+        } else {
+            minOf(screenWidth - 64, 480) to anchor.heightDp + anchor.paddingDp * 2
+        }
+        val contentWidth = width - 2 * anchor.paddingDp
+        val contentHeight = height - 2 * anchor.paddingDp - WIDGET_STACK_CONTROLS_DP
+        return limits.all {
+            contentWidth in it.minContentWidthDp..it.maxContentWidthDp &&
+                contentHeight in it.minContentHeightDp..it.maxContentHeightDp
+        }
+    }
+
+    internal fun slotLayoutLimits(widget: WorkspaceWidget, snapshot: OrganizationSnapshot): WidgetLayoutLimits? {
+        val slot = snapshot.slotFor(widget)
+        if (slot.members.size == 1) return layoutLimits(widget)
+        val limits = slot.members.map { member ->
+            snapshot.widgets.firstOrNull { it.placementId == member }?.let(::layoutLimits) ?: return null
+        }
+        return intersectStackLimits(limits)
+    }
+
+    internal fun selectSlotMember(slotId: String, member: String) {
+        scope.launch {
+            editSnapshot { snapshot ->
+                val slot = snapshot.widgetSlots.firstOrNull { it.id == slotId } ?: return@editSnapshot emptyList()
+                if (member !in slot.members) return@editSnapshot emptyList()
+                listOf(OrganizationEdit.SetWidgetSlots(snapshot.widgetSlots.map { if (it.id == slotId) slot.select(member) else it }))
+            }.onFailure { message("Could not select the widget.") }
+        }
+    }
+
+    internal fun previewUnstack(slot: WorkspaceWidgetSlot, snapshot: OrganizationSnapshot): List<WidgetGridCell> {
+        val pageId = snapshot.widgets.firstOrNull { it.placementId == slot.anchorId }?.pageId ?: return emptyList()
+        val next = snapshot.copy(widgets = snapshot.widgets.unstack(slot), widgetSlots = snapshot.widgetSlots - slot)
+        val preferences = next.workspacePreferences
+        val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
+        return packWidgetGrid(next.visibleWidgets.filter { it.pageId == pageId }, preferences, geometry) { widget ->
+            slotLayoutLimits(widget, next)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
+        }.cells.filter { it.widget.placementId in slot.members }
+    }
+
+    /** Apply the whole sheet at once. Cancel closes the sheet without touching the host or the store. */
+    internal suspend fun saveSlotEdit(original: WorkspaceWidgetSlot, keep: List<String>, unstack: Boolean): Result<Unit> =
+        withContext(NonCancellable) {
+            val releasedMembers = original.members.toSet() - keep.toSet()
+            val result = editSnapshot { snapshot ->
+                val current = snapshot.widgetSlots.firstOrNull { it.id == original.id }
+                require(current == original && keep.distinct().size == keep.size && keep.all { it in original.members }) {
+                    "The widget stack changed. Open it again to edit."
+                }
+                require(!unstack || original.popup == null) { "Pop-ups have one widget slot." }
+                val remainingWidgets = snapshot.widgets.filterNot { it.placementId in releasedMembers }
+                val widgets = if (unstack) remainingWidgets.unstack(original) else remainingWidgets
+                val (laidOut, retained) = io.github.alexanderwilhelmsenberg.modular.workspace.retainedWidgetSlots(
+                    snapshot.widgets, widgets, snapshot.widgetSlots,
+                )
+                val slot = if (unstack) null else retained.firstOrNull { it.id == original.id }?.retaining(keep)
+                listOf(OrganizationEdit.SetWidgets(laidOut), OrganizationEdit.SetWidgetSlots(
+                    retained.filterNot { it.id == original.id } + listOfNotNull(slot),
+                ))
+            }
+            if (result.isSuccess) reconcile()
+            result.map { Unit }
+        }
 
     private fun cancelNew(id: Int) {
         runCatching { if (journal.read()?.id == id) journal.clear() }
@@ -459,8 +593,14 @@ class WorkspaceWidgetController internal constructor(
 
     fun moveWidget(id: Int, pageId: String) {
         scope.launch {
-            if (!edit { widgets -> widgets.map { if (it.appWidgetId == id)
-                it.copy(pageId = pageId, gridColumn = -1, gridRow = -1) else it } })
+            if (editSnapshot { snapshot ->
+                val target = snapshot.widgets.firstOrNull { it.appWidgetId == id } ?: return@editSnapshot emptyList()
+                val slot = snapshot.slotFor(target)
+                require(slot.popup == null)
+                listOf(OrganizationEdit.SetWidgets(snapshot.widgets.map {
+                    if (it.placementId in slot.members) it.copy(pageId = pageId, gridColumn = -1, gridRow = -1) else it
+                }))
+            }.isFailure)
                 message("Could not move widget")
         }
     }
@@ -509,7 +649,7 @@ class WorkspaceWidgetController internal constructor(
                 ?: return Result.failure(IllegalArgumentException("Widget no longer exists"))
             if (current.hostToken != currentHostToken)
                 return Result.failure(IllegalStateException("Widget belongs to another host"))
-            val limits = layoutLimits(current)
+            val limits = slotLayoutLimits(current, snapshot)
                 ?: return Result.failure(IllegalStateException("Widget provider is unavailable"))
             if (heightDp < limits.minContentHeightDp ||
                 heightDp > limits.maxContentHeightDp)
@@ -552,15 +692,16 @@ class WorkspaceWidgetController internal constructor(
                 ?: return Result.failure(IllegalArgumentException("Widget no longer exists"))
             if (widget.hostToken != currentHostToken)
                 return Result.failure(IllegalStateException("Widget belongs to another host"))
-            val limits = layoutLimits(widget)
+            val limits = slotLayoutLimits(widget, snapshot)
                 ?: return Result.failure(IllegalStateException("Widget provider is unavailable"))
             val preferences = snapshot.workspacePreferences
             val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
-            val pageWidgets = snapshot.widgets.filter { it.pageId == widget.pageId }
+            val pageWidgets = snapshot.visibleWidgets.filter { it.pageId == widget.pageId }
             val current = packWidgetGrid(pageWidgets, preferences, geometry) { item ->
-                layoutLimits(item)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
+                slotLayoutLimits(item, snapshot)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
             }
-            val oldCell = current.cells.first { it.widget.appWidgetId == id }
+            val oldCell = current.cells.firstOrNull { it.widget.appWidgetId == id }
+                ?: return Result.failure(IllegalStateException("Resize the stack from its Home slot"))
             val keepLegacyHeight = widget.rowSpan == 0 && rowSpan == oldCell.rowSpan &&
                 rowSpan > OrganizationLimits.MAX_WIDGET_GRID_ROW_SPAN
             if (columnSpan !in 1..preferences.gridColumnCount || rowSpan < 1 ||
@@ -610,19 +751,43 @@ class WorkspaceWidgetController internal constructor(
     }
 
     private suspend fun edit(transform: (List<WorkspaceWidget>) -> List<WorkspaceWidget>): Boolean {
+        return editSnapshot { snapshot ->
+            listOf(OrganizationEdit.SetWidgets(transform(snapshot.widgets)))
+        }.isSuccess
+    }
+
+    private suspend fun editSnapshot(transform: (OrganizationSnapshot) -> List<OrganizationEdit>): Result<OrganizationSnapshot> {
+        var failure: Throwable = IllegalStateException("Could not save widget changes")
         repeat(3) {
             val snapshot = store.currentSnapshot()
-            val result = store.update(OrganizationBatch(
-                listOf(OrganizationEdit.SetWidgets(transform(snapshot.widgets))), snapshot.revision))
+            val edits = try { transform(snapshot) } catch (error: IllegalArgumentException) {
+                return Result.failure(error)
+            } catch (error: IllegalStateException) {
+                return Result.failure(error)
+            }
+            val result = store.update(OrganizationBatch(edits, snapshot.revision))
             if (result.isSuccess) {
                 placements = result.getOrThrow().widgets
-                return true
+                return result
             }
+            failure = result.exceptionOrNull() ?: failure
         }
-        return false
+        return Result.failure(failure)
     }
 
     internal fun pxToDp(px: Int): Int = ceil(px / context.resources.displayMetrics.density).toInt()
+}
+
+internal fun intersectStackLimits(limits: List<WidgetLayoutLimits>): WidgetLayoutLimits? {
+    if (limits.isEmpty()) return null
+    val minWidth = limits.maxOf { it.minContentWidthDp }
+    val maxWidth = limits.minOf { it.maxContentWidthDp }
+    val minHeight = limits.maxOf { it.minContentHeightDp }
+    val maxHeight = limits.minOf { it.maxContentHeightDp }
+    if (minWidth > maxWidth || minHeight > maxHeight) return null
+    return WidgetLayoutLimits(minWidth, minHeight + WIDGET_STACK_CONTROLS_DP,
+        if (maxHeight == Int.MAX_VALUE) maxHeight else maxHeight + WIDGET_STACK_CONTROLS_DP,
+        limits.all { it.canResizeWidth }, limits.all { it.canResizeHeight }, maxWidth)
 }
 
 @Composable
@@ -661,6 +826,5 @@ fun rememberWorkspaceWidgetController(
     }
     // Snapshot delivery is the gate: unreferenced host IDs cannot be deleted before persistence loads.
     androidx.compose.runtime.LaunchedEffect(controller, widgets) { controller.reconcile() }
-    WidgetProviderPicker(controller)
     return controller
 }

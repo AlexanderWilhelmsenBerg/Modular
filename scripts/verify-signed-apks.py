@@ -32,6 +32,11 @@ DASHBOARD_MODULES = {
     "proxmox": ("addon-proxmox", "io.github.alexanderwilhelmsenberg.modular.addon.proxmox"),
 }
 
+FEATURE_MODULES = {
+    "addon-calendar": "io.github.alexanderwilhelmsenberg.modular.addon.calendar",
+    "addon-weather": "io.github.alexanderwilhelmsenberg.modular.addon.weather",
+}
+
 def selected_variants(channel):
     return ("debug", "release") if channel == "both" else (channel,)
 
@@ -40,7 +45,7 @@ def artifact_modules(core_only=False, include_files=False, files_only=False, inc
     if addons_only:
         return [("addon-files", "io.github.alexanderwilhelmsenberg.modular.addon.files"),
                 ("addon-most-used", "io.github.alexanderwilhelmsenberg.modular.addon.sort.mostused"),
-                *DASHBOARD_MODULES.values()]
+                *DASHBOARD_MODULES.values(), *FEATURE_MODULES.items()]
     if dashboard_only:
         return [DASHBOARD_MODULES[dashboard_only]]
     if files_only:
@@ -67,7 +72,7 @@ def main():
     parser.add_argument("--files-only", action="store_true", help="Verify only Files; Core need not be built or installed")
     parser.add_argument("--include-home-addons", action="store_true")
     parser.add_argument("--dashboard-only", choices=DASHBOARD_MODULES)
-    parser.add_argument("--add-ons-only", action="store_true", help="Verify the four official add-ons")
+    parser.add_argument("--add-ons-only", action="store_true", help="Verify all official add-ons")
     official_modules = dict(artifact_modules(core_only=True) + artifact_modules(addons_only=True))
     parser.add_argument("--official-module", choices=official_modules)
     args = parser.parse_args()

@@ -22,6 +22,9 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceSection
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
+import io.github.alexanderwilhelmsenberg.modular.workspace.legacyWidgetPlacementId
+import io.github.alexanderwilhelmsenberg.modular.workspace.retainedWidgetSlots
 import java.text.Collator
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -157,7 +160,9 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
 
     suspend fun update(batch: OrganizationBatch): Result<OrganizationSnapshot> =
         mutate { current ->
-            require(batch.expectedRevision != null || batch.edits.none { it is OrganizationEdit.SetWidgets }) {
+            require(batch.expectedRevision != null || batch.edits.none {
+                it is OrganizationEdit.SetWidgets || it is OrganizationEdit.SetWidgetSlots
+            }) {
                 "Widget edits require the revision of the layout being changed"
             }
             require(batch.expectedRevision == null || batch.expectedRevision == current.revision) {
@@ -294,8 +299,12 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
         }
         is OrganizationEdit.DeleteFolder -> {
             require(state.folders.any { it.id == edit.id }) { "Folder no longer exists" }
+            val owner = PopupOwner.Folder(edit.id)
+            val removedWidgets = state.widgetSlots.firstOrNull { it.popup == owner }?.members.orEmpty().toSet()
             state.copy(folders = state.folders.filterNot { it.id == edit.id },
-                pins = state.pins - HomePinRef.Folder(edit.id))
+                pins = state.pins - HomePinRef.Folder(edit.id),
+                widgets = state.widgets.filterNot { it.placementId in removedWidgets },
+                widgetSlots = state.widgetSlots.filterNot { it.popup == owner })
         }
         is OrganizationEdit.SetPins -> {
             require(edit.order.size == state.pins.size && edit.order.toSet() == state.pins.toSet()) {
@@ -324,7 +333,10 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
             require(state.workspacePages.any { it.id == edit.id }) { "Workspace page no longer exists" }
             state.copy(workspacePages = state.workspacePages.filterNot { it.id == edit.id },
                 pageOrder = state.pageOrder - HomePageId.Widget(edit.id),
-                widgets = state.widgets.filterNot { it.pageId == WorkspacePageId.widget(edit.id) })
+                widgets = state.widgets.filterNot { it.pageId == WorkspacePageId.widget(edit.id) },
+                widgetSlots = state.widgetSlots.filterNot { slot ->
+                    state.widgets.any { it.placementId == slot.anchorId && it.pageId == WorkspacePageId.widget(edit.id) }
+                })
         }
         is OrganizationEdit.AddModulePage -> {
             require(state.modulePages.none { it.placementId == edit.page.placementId }) { "Module page already exists" }
@@ -346,7 +358,11 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
                 pageOrder = state.pageOrder - HomePageId.Module(edit.placementId))
         }
         is OrganizationEdit.SetWorkspacePreferences -> state.copy(workspacePreferences = edit.preferences)
-        is OrganizationEdit.SetWidgets -> state.copy(widgets = edit.widgets)
+        is OrganizationEdit.SetWidgets -> {
+            val (widgets, slots) = retainedWidgetSlots(state.widgets, edit.widgets, state.widgetSlots)
+            state.copy(widgets = widgets, widgetSlots = slots)
+        }
+        is OrganizationEdit.SetWidgetSlots -> state.copy(widgetSlots = edit.slots)
         is OrganizationEdit.SetPopup -> {
             val popup = edit.popup
             state.copy(popups = state.popups.filterNot { it.owner == popup.owner } +
@@ -379,7 +395,7 @@ private fun decodeSnapshot(preferences: Preferences): OrganizationSnapshot {
     }
     val saved = if (raw == null) SavedOrganization() else
         json.decodeFromString(SavedOrganization.serializer(), raw)
-    require(saved.version in 1..2) { "Unsupported organization version" }
+    require(saved.version in 1..3) { "Unsupported organization version" }
     val settings = decodeMostUsedSettings(preferences[mostUsedSettingsKey])
     val snapshot = saved.public().copy(
         pins = settings.effectivePins().map { it.public() },
@@ -459,7 +475,11 @@ private fun validate(snapshot: OrganizationSnapshot) {
     }
     val validWidgetPages = workspaceIds.mapTo(HashSet()) { WorkspacePageId.widget(it) }
     validWidgetPages.add(WorkspacePageId.HOME)
+    val placementIds = snapshot.widgets.associateBy { it.placementId }
+    val folderIds = snapshot.folders.map { it.id }
+    val widgetIdentity = Regex("[A-Za-z0-9_-]{1,64}")
     require(snapshot.widgets.size <= OrganizationLimits.MAX_WIDGETS &&
+        placementIds.size == snapshot.widgets.size && placementIds.keys.all(widgetIdentity::matches) &&
         snapshot.widgets.map { it.appWidgetId }.distinct().size == snapshot.widgets.size &&
         snapshot.widgets.all { widget ->
             (widget.appWidgetId > 0 && widget.restoreProfileSerial == null ||
@@ -477,10 +497,28 @@ private fun validate(snapshot: OrganizationSnapshot) {
             widget.gridColumn in -1..(OrganizationLimits.MAX_GRID_COLUMNS - 1) &&
             widget.gridRow in -1..OrganizationLimits.MAX_WIDGET_GRID_ROW
         }) { "Invalid widget placement" }
+    val widgetSlots = snapshot.widgetSlots
+    val slotMembers = widgetSlots.flatMap { it.members }
+    val popupSlots = widgetSlots.mapNotNull { it.popup }
+    require(widgetSlots.distinctBy { it.id }.size == widgetSlots.size &&
+        slotMembers.distinct().size == slotMembers.size &&
+        popupSlots.distinct().size == popupSlots.size &&
+        widgetSlots.all { slot ->
+            val page = placementIds[slot.anchorId]?.pageId
+            widgetIdentity.matches(slot.id) && page != null &&
+                slot.members.size in 1..WorkspaceWidgetSlot.MAX_MEMBERS &&
+                slot.anchorId in slot.members && slot.selected in slot.members &&
+                (slot.id !in placementIds || slot.id in slot.members) &&
+                slot.members.all { placementIds[it]?.pageId == page } &&
+                when (val owner = slot.popup) {
+                    null -> true
+                    is PopupOwner.App -> validAppKey(owner.key) && page == WorkspacePageId.HOME
+                    is PopupOwner.Folder -> owner.id in folderIds && page == WorkspacePageId.HOME
+                }
+        }) { "Invalid widget slot" }
     require(snapshot.listeningPreferences.apps.size <= OrganizationLimits.MAX_LISTENING_APPS &&
         snapshot.listeningPreferences.apps.distinct().size == snapshot.listeningPreferences.apps.size &&
         snapshot.listeningPreferences.apps.all(::validAppKey)) { "Invalid listening apps" }
-    val folderIds = snapshot.folders.map { it.id }
     require(folderIds.distinct().size == folderIds.size && snapshot.folders.all { folder ->
         validId(folder.id) && validName(folder.name) &&
             folder.members.size <= OrganizationLimits.MAX_MEMBERS_PER_FOLDER &&
@@ -621,13 +659,14 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val span: Int = 2, val paddingDp: Int = 0,
     val columnSpan: Int = 0, val rowSpan: Int = 0,
     val gridColumn: Int = -1, val gridRow: Int = -1,
-    val restoreProfileSerial: Long? = null) {
+    val restoreProfileSerial: Long? = null, val placementId: String? = null) {
     fun public() = WorkspaceWidget(appWidgetId, pageId, provider, heightDp, hostToken, span,
-        paddingDp, columnSpan, rowSpan, gridColumn, gridRow, restoreProfileSerial)
+        paddingDp, columnSpan, rowSpan, gridColumn, gridRow, restoreProfileSerial,
+        placementId ?: legacyWidgetPlacementId(appWidgetId))
     companion object { fun from(widget: WorkspaceWidget) = SavedWidget(widget.appWidgetId,
         widget.pageId, widget.provider, widget.heightDp, widget.hostToken,
         widget.span, widget.paddingDp, widget.columnSpan, widget.rowSpan,
-        widget.gridColumn, widget.gridRow, widget.restoreProfileSerial) }
+        widget.gridColumn, widget.gridRow, widget.restoreProfileSerial, widget.placementId) }
 }
 @Serializable private data class SavedListeningPreferences(
     val enabled: Boolean = false,
@@ -654,6 +693,7 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val listeningPreferences: SavedListeningPreferences = SavedListeningPreferences(),
     val popups: List<LauncherPopup> = emptyList(),
     val quickAction: QuickAction? = null,
+    val widgetSlots: List<WorkspaceWidgetSlot> = emptyList(),
 ) {
     fun public(): OrganizationSnapshot {
         val pairs = memberships.map { it.pair() }
@@ -677,12 +717,13 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
             modulePages = modulePages.map { it.public() },
             workspacePreferences = workspacePreferences.public(),
             widgets = widgets.map { it.public() },
-            listeningPreferences = listeningPreferences.public(), popups = popups, quickAction = quickAction)
+            listeningPreferences = listeningPreferences.public(), popups = popups, quickAction = quickAction,
+            widgetSlots = widgetSlots)
     }
     companion object {
         fun from(snapshot: OrganizationSnapshot): SavedOrganization {
             val pairs = (snapshot.overrides.keys + snapshot.membershipTokens.keys).distinct()
-            return SavedOrganization(version = 2, revision = snapshot.revision,
+            return SavedOrganization(version = 3, revision = snapshot.revision,
                 categoriesEnabled = snapshot.categoriesEnabled,
                 categories = snapshot.categories.map(SavedCategory::from),
                 folders = snapshot.folders.map(SavedFolder::from),
@@ -700,7 +741,7 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
                 workspacePreferences = SavedWorkspacePreferences.from(snapshot.workspacePreferences),
                 widgets = snapshot.widgets.map(SavedWidget::from),
                 listeningPreferences = SavedListeningPreferences.from(snapshot.listeningPreferences),
-                popups = snapshot.popups, quickAction = snapshot.quickAction)
+                popups = snapshot.popups, quickAction = snapshot.quickAction, widgetSlots = snapshot.widgetSlots)
         }
     }
 }

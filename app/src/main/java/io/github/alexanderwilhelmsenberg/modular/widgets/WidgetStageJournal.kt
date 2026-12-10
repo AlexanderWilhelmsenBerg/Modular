@@ -1,6 +1,8 @@
 package io.github.alexanderwilhelmsenberg.modular.widgets
 
 import android.content.Context
+import io.github.alexanderwilhelmsenberg.modular.organization.PopupOwner
+import kotlinx.serialization.json.Json
 
 /** A host ID must be journaled before any external consent/configuration Activity starts. */
 internal data class WidgetStage(
@@ -11,6 +13,8 @@ internal data class WidgetStage(
     val createdAt: Long,
     val replacementId: Int? = null,
     val profileSerial: Long? = null,
+    val anchorPlacementId: String? = null,
+    val popup: PopupOwner? = null,
 ) {
     enum class Phase { BIND, CONFIGURE_NEW, RECONFIGURE }
 }
@@ -26,14 +30,19 @@ internal class WidgetStageJournal(context: Context) {
         if (id < 0 || provider.isNullOrBlank() || pageId.isNullOrBlank() || phase == null) return null
         return WidgetStage(id, provider, pageId, phase, preferences.getLong("created", 0),
             preferences.getInt("replacement", 0).takeIf { it < 0 },
-            preferences.getLong("profile", -1).takeIf { it >= 0 })
+            preferences.getLong("profile", -1).takeIf { it >= 0 },
+            preferences.getString("anchorPlacement", null),
+            preferences.getString("popup", null)?.let { Json.decodeFromString<PopupOwner>(it) })
     }
 
     fun write(stage: WidgetStage) {
         check(preferences.edit().putInt("id", stage.id).putString("provider", stage.provider)
             .putString("page", stage.pageId).putString("phase", stage.phase.name)
             .putLong("created", stage.createdAt).putInt("replacement", stage.replacementId ?: 0)
-            .putLong("profile", stage.profileSerial ?: -1).commit()) { "Could not stage widget ID" }
+            .putLong("profile", stage.profileSerial ?: -1)
+            .putString("anchorPlacement", stage.anchorPlacementId)
+            .putString("popup", stage.popup?.let { Json.encodeToString<PopupOwner>(it) })
+            .commit()) { "Could not stage widget ID" }
     }
 
     fun clear() {

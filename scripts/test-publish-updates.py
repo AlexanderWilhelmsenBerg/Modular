@@ -16,8 +16,8 @@ def entry(module, version, run, debug=False):
                 tag=f"modular-updates-{run}-1", size=512, sha256="a" * 64)
 
 
-def manifest(*rows):
-    return dict(schemaVersion=1, packages=list(rows))
+def manifest(*rows, version=2):
+    return dict(schemaVersion=version, packages=list(rows))
 
 
 class CatalogPublishingTest(unittest.TestCase):
@@ -42,7 +42,7 @@ class CatalogPublishingTest(unittest.TestCase):
                     destination = Path(directory)
                     stage("core-only", expected["tag"], destination, variant)
                 copy.assert_called_once_with(Path(f"app/build/outputs/apk/{variant}/{apk}"), destination / apk)
-                self.assertIn(expected["packageName"], (destination / "updates-v1.json").read_text())
+                self.assertIn(expected["packageName"], (destination / PUBLISHER["MANIFEST"]).read_text())
 
     def test_independent_update_does_not_change_other_packages_or_channel(self):
         core = entry("app", 4, 1)
@@ -77,6 +77,17 @@ class CatalogPublishingTest(unittest.TestCase):
             MERGE(manifest(old, old), manifest())
         with self.assertRaises(ValueError):
             MERGE(manifest(), manifest({**old, "sha256": "bad"}))
+
+    def test_expanded_catalog_keeps_older_core_updates_compatible(self):
+        core = entry("app", 9, 2, debug=True)
+        calendar = entry("addon-calendar", 1, 3, debug=True)
+        next_catalog, changed = MERGE(manifest(core, version=1), manifest(calendar), skip_stale_debug=True)
+        self.assertCountEqual(next_catalog["packages"], [core, calendar])
+        self.assertEqual(changed, [calendar["packageName"]])
+        self.assertEqual(PUBLISHER["legacy_catalog"](next_catalog), manifest(core, version=1))
+        with self.assertRaises(ValueError):
+            MERGE(manifest(), manifest(calendar, version=1))
+        self.assertEqual(PUBLISHER["build_tasks"]("calendar-only", "debug"), [":addon-calendar:assembleDebug"])
 
 
 if __name__ == "__main__":

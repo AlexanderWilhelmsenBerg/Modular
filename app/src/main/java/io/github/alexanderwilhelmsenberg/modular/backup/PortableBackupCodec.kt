@@ -1,5 +1,6 @@
 package io.github.alexanderwilhelmsenberg.modular.backup
 
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.charset.CharacterCodingException
@@ -119,6 +120,31 @@ internal object PortableBackupCodec {
                 widget.paddingDp in 0..32 && widget.columnSpan in 0..12 && widget.rowSpan in 0..32 &&
                 widget.gridColumn in -1..11 && widget.gridRow in -1..256
         }) { "Invalid widget placement" }
+        val identifiedWidgets = backup.widgets.filter { it.placementId != null }
+        val widgetIds = identifiedWidgets.associateBy { it.placementId }
+        val idPattern = Regex("[A-Za-z0-9_-]{1,64}")
+        val slotMembers = backup.widgetSlots.flatMap { it.members }
+        val popupSlots = backup.widgetSlots.mapNotNull { it.popup }
+        require((backup.version >= 3 || backup.widgetSlots.isEmpty() && identifiedWidgets.isEmpty()) &&
+            widgetIds.size == identifiedWidgets.size &&
+            identifiedWidgets.all { idPattern.matches(it.placementId.orEmpty()) } &&
+            slotMembers.distinct().size == slotMembers.size &&
+            backup.widgetSlots.distinctBy { it.id }.size == backup.widgetSlots.size &&
+            popupSlots.distinct().size == popupSlots.size &&
+            backup.widgetSlots.all { slot ->
+                val page = widgetIds[slot.anchorId]?.page
+                idPattern.matches(slot.id) && page != null &&
+                    slot.members.size in 1..WorkspaceWidgetSlot.MAX_MEMBERS &&
+                    slot.anchorId in slot.members && slot.selected in slot.members &&
+                    (slot.id !in widgetIds || slot.id in slot.members) &&
+                    slot.members.all { widgetIds[it]?.page == page } &&
+                    when (val owner = slot.popup) {
+                        null -> true
+                        is BackupPopupOwner.App -> owner.app.profileId in profileIds &&
+                            owner.app.component.valid() && page == BackupPage.Home
+                        is BackupPopupOwner.Folder -> owner.id in folders && page == BackupPage.Home
+                    }
+            }) { "Invalid widget slots" }
     }
 
     private fun BackupPopupOwner.valid(): Boolean = when (this) {

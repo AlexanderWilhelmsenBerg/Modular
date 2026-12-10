@@ -4,7 +4,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val REPOSITORY = "https://github.com/AlexanderWilhelmsenBerg/Modular"
-internal const val UPDATE_MANIFEST_URL = "$REPOSITORY/releases/latest/download/updates-v1.json"
+internal const val WIDGET_ADDON_DOWNLOADS_URL = "$REPOSITORY/releases/tag/modular-phases-3-6-preview-0.1.8"
+internal const val UPDATE_MANIFEST_URL = "$REPOSITORY/releases/latest/download/updates-v2.json"
+internal const val LEGACY_UPDATE_MANIFEST_URL = "$REPOSITORY/releases/latest/download/updates-v1.json"
 private const val BASE_PACKAGE = "io.github.alexanderwilhelmsenberg.modular"
 internal const val MAX_MANIFEST_BYTES = 64 * 1024
 internal const val MAX_APK_BYTES = 256L * 1024 * 1024
@@ -18,12 +20,19 @@ internal enum class UpdateChannel(val assetSuffix: String, val packageSuffix: St
     }
 }
 
-internal enum class UpdateProduct(val label: String, private val suffix: String, private val filePrefix: String) {
+internal enum class UpdateProduct(
+    val label: String,
+    private val suffix: String,
+    private val filePrefix: String,
+    val catalogVersion: Int = 1,
+) {
     CORE("Modular Core", "", "app"),
     FILES("Files", ".addon.files", "addon-files"),
     MOST_USED("Most Used", ".addon.sort.mostused", "addon-most-used"),
     HOME_ASSISTANT("Home Assistant", ".addon.homeassistant", "addon-home-assistant"),
-    PROXMOX("Proxmox", ".addon.proxmox", "addon-proxmox");
+    PROXMOX("Proxmox", ".addon.proxmox", "addon-proxmox"),
+    CALENDAR("Calendar", ".addon.calendar", "addon-calendar", catalogVersion = 2),
+    WEATHER("Weather", ".addon.weather", "addon-weather", catalogVersion = 2);
 
     fun packageName(channel: UpdateChannel) = BASE_PACKAGE + suffix + channel.packageSuffix
     fun assetName(channel: UpdateChannel) = "$filePrefix-${channel.assetSuffix}.apk"
@@ -57,13 +66,14 @@ internal data class UpdateRow(
 
 private val digestPattern = Regex("[0-9a-f]{64}")
 private val updateTagPattern = Regex("modular-updates-[0-9]{1,20}-[0-9]{1,6}")
-private val knownPackages = UpdateProduct.entries.flatMap { product ->
-    UpdateChannel.entries.map(product::packageName)
-}.toSet()
-
 internal fun readUpdateManifest(text: String): Map<String, PublishedUpdate> {
     val manifest = Json.decodeFromString<UpdateManifest>(text)
-    require(manifest.schemaVersion == 1)
+    require(manifest.schemaVersion in 1..2)
+    val knownPackages = buildSet {
+        UpdateProduct.entries.filter { it.catalogVersion <= manifest.schemaVersion }.forEach { product ->
+            UpdateChannel.entries.forEach { add(product.packageName(it)) }
+        }
+    }
     require(manifest.packages.size <= knownPackages.size)
     val entries = manifest.packages.associateBy(PublishedUpdate::packageName)
     require(entries.size == manifest.packages.size && entries.keys.all { it in knownPackages })

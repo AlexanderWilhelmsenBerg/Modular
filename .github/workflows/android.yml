@@ -34,7 +34,9 @@ jobs:
           gradle-version: "9.6.0"
 
       - name: Signing verifier tests
-        run: python3 scripts/test-signing-verifier.py
+        run: |
+          python3 scripts/test-signing-verifier.py
+          python3 scripts/test-publish-updates.py
 
       - name: Unit tests
         run: >
@@ -47,6 +49,8 @@ jobs:
           :module-web-ui:testDebugUnitTest
           :module-files-ui:testDebugUnitTest
           :addon-most-used:testDebugUnitTest
+          :addon-calendar:testDebugUnitTest
+          :addon-weather:testDebugUnitTest
           --stacktrace
 
       - name: Lint
@@ -63,6 +67,8 @@ jobs:
           :module-web-ui:lintDebug
           :module-files-ui:lintDebug
           :addon-most-used:lintDebug
+          :addon-calendar:lintDebug
+          :addon-weather:lintDebug
           --stacktrace
 
       - name: Assemble debug and test APKs
@@ -76,6 +82,8 @@ jobs:
           :addon-files:assembleDebug
           :addon-files:assembleDebugAndroidTest
           :addon-most-used:assembleDebug
+          :addon-calendar:assembleDebug
+          :addon-weather:assembleDebug
           :test-community-module:assembleDebug
           --stacktrace
 

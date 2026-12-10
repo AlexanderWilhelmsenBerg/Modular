@@ -12,5 +12,6 @@ object StandardCapabilities {
     val WorkspacePage = CapabilityId("modular.workspace.page", 1)
     /** Independently rendered, interactive Android UI embedded by Core. */
     val WorkspaceSurface = CapabilityId("modular.workspace.surface", 1)
+    /** Compact, opt-in Home blocks rendered by Core. */
+    val WorkspaceGlance = CapabilityId("modular.workspace.glance", 1)
 }
-

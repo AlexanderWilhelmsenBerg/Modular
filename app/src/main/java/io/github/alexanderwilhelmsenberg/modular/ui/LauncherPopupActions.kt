@@ -97,6 +97,8 @@ internal fun PopupEditor(
     shortcuts: AndroidLauncherShortcuts,
     onSave: suspend (List<PopupItem>) -> Boolean,
     onDismiss: () -> Unit,
+    widgetAction: (() -> Unit)? = null,
+    widgetActionLabel: String = "Add widget",
 ) {
     var draft by remember { mutableStateOf(entries) }
     var adding by remember { mutableStateOf(false) }
@@ -118,6 +120,10 @@ internal fun PopupEditor(
             }
         }
         message?.let { Text(it, Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error) }
+        if (widgetAction != null) {
+            TextButton(onClick = widgetAction, enabled = !busy && draft == entries,
+                modifier = Modifier.padding(horizontal = 16.dp)) { Text(widgetActionLabel) }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { adding = true }, enabled = !busy && draft.size < LauncherPopup.MAX_ITEMS) {
                 Text("Add item")

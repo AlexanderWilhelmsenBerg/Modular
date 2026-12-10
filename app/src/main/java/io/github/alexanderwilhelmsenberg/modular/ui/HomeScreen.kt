@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -33,9 +34,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCatalog
@@ -45,6 +49,7 @@ import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
 import io.github.alexanderwilhelmsenberg.modular.appearance.WallpaperHomeScrim
 import io.github.alexanderwilhelmsenberg.modular.organization.FolderDefinition
 import io.github.alexanderwilhelmsenberg.modular.organization.HomePinRef
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
@@ -96,6 +101,10 @@ fun HomeScreen(
     externalJump: String? = null,
     externalJumpSerial: Int = 0,
     drawWallpaperScrim: Boolean = true,
+    alphabetSide: AlphabetSide = AlphabetSide.RIGHT,
+    reserveAlphabetGutter: Boolean = showAlphabetRail && pageTitle == null,
+    twoColumnDrawer: Boolean = false,
+    drawerHinge: DrawerHinge? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val normalApps = remember(catalog.apps, orderedApps, locale) { homeOrderedApps(catalog.apps, orderedApps, locale) }
@@ -136,12 +145,64 @@ fun HomeScreen(
             add(HomeListEntry.Actions)
         }
     }
-    var anchorableEntries by remember { mutableStateOf(entries) }
-    SideEffect { if (!searching) anchorableEntries = entries }
-    val headerIndices = remember(entries) { entries.mapIndexedNotNull { i, entry -> (entry as? HomeListEntry.Header)?.let { it.navigationKey to i + 1 } }.toMap() }
     val alphabet = remember(sections, safeFeatured, drawerFolders) {
         (if (safeFeatured != null) listOf("★") else emptyList()) +
             (if (drawerFolders.isNotEmpty()) listOf("◇") else emptyList()) + sections.map { it.label }
+    }
+    val density = LocalDensity.current
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var viewportLeft by remember { mutableIntStateOf(0) }
+    val geometry = if (viewportWidth > 0) with(density) {
+        drawerGeometry(
+            viewportWidth.toDp(),
+            alphabetSide.takeIf { reserveAlphabetGutter && useSections && alphabet.isNotEmpty() },
+            twoColumnDrawer && appRowContent == null,
+            fontScale,
+            drawerHinge?.let { (it.leftPx - viewportLeft).toDp() },
+            drawerHinge?.let { (it.rightPx - viewportLeft).toDp() },
+        )
+    } else null
+    val columns = geometry?.columns ?: 1
+    val rows = remember(entries, columns) { drawerRows(entries, columns) }
+    val rowIndices = remember(rows) {
+        buildMap {
+            rows.forEachIndexed { index, row ->
+                put(row.first.id, index + 1)
+                row.second?.let { put(it.id, index + 1) }
+            }
+        }
+    }
+    val headerIndices = remember(rows) {
+        rows.mapIndexedNotNull { index, row ->
+            (row.first as? HomeListEntry.Header)?.let { it.navigationKey to index + 1 }
+        }.toMap()
+    }
+    var anchorableEntries by remember { mutableStateOf(rows) }
+    SideEffect { if (!searching) anchorableEntries = rows }
+    var savedColumnCount by rememberSaveable { mutableIntStateOf(1) }
+    var widthAnchorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var widthAnchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    SideEffect {
+        if (viewportWidth > 0 && !searching && savedColumnCount != columns) {
+            rowIndices[widthAnchorId]?.let { listState.requestScrollToItem(it, widthAnchorOffset) }
+            savedColumnCount = columns
+        }
+    }
+    LaunchedEffect(listState, viewportWidth > 0, searching, columns, rows) {
+        if (viewportWidth <= 0 || searching) return@LaunchedEffect
+        snapshotFlow {
+            val first = listState.firstVisibleItemIndex
+            val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
+            key to listState.firstVisibleItemScrollOffset
+        }.collect { (key, offset) ->
+            if (savedColumnCount == columns && rowIndices.containsKey(key)) {
+                widthAnchorId = key
+                widthAnchorOffset = offset
+            } else if (key == "reachability-space") {
+                widthAnchorId = null
+                widthAnchorOffset = 0
+            }
+        }
     }
     val reachability = rememberSaveable(saver = Saver(save = { it.offsetPx }, restore = { HomeReachabilityState(it) })) { HomeReachabilityState() }
     var viewportHeight by remember { mutableIntStateOf(0) }
@@ -192,9 +253,9 @@ fun HomeScreen(
             } else if (oldQuery.isNotBlank() && query.isBlank()) {
                 navigationTailEnabled = savedNavigationTailEnabled
                 androidx.compose.runtime.withFrameNanos { }
-                val currentIndex = entries.indexOfFirst { it.id == savedAnchorId }
-                if (currentIndex >= 0) listState.requestScrollToItem(currentIndex + 1, savedAnchorOffset)
-                else if (savedAnchorIndex >= 0) listState.requestScrollToItem(savedAnchorIndex.coerceAtMost(entries.lastIndex + 1), savedAnchorOffset)
+                val currentIndex = rowIndices[savedAnchorId]
+                if (currentIndex != null) listState.requestScrollToItem(currentIndex, savedAnchorOffset)
+                else if (savedAnchorIndex >= 0) listState.requestScrollToItem(savedAnchorIndex.coerceAtMost(rows.size), savedAnchorOffset)
                 else listState.requestScrollToItem(0)
                 savedAnchorIndex = -1
                 savedAnchorId = null
@@ -236,9 +297,16 @@ fun HomeScreen(
         if (wallpaperMode && drawWallpaperScrim) WallpaperHomeScrim(wallpaperDimmingPercent, Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().statusBarsPadding()) {
             Spacer(Modifier.height(listTopInset))
-            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewportHeight = it.height; reachability.setViewport(it.height) }) {
+            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged {
+                viewportHeight = it.height
+                viewportWidth = it.width
+                reachability.setViewport(it.height)
+            }.onGloballyPositioned {
+                if (drawerHinge != null) viewportLeft = it.positionInWindow().x.roundToInt()
+            }) {
                 HomeAppList(
-                    entries = entries,
+                    rows = rows,
+                    geometry = geometry,
                     listState = listState,
                     reachability = reachability,
                     navigationTailSpacePx = if (navigationTailEnabled) viewportHeight else 0,
@@ -278,7 +346,10 @@ fun HomeScreen(
                     populated = headerIndices.keys + if ("Folders" in headerIndices) setOf("◇") else emptySet(),
                     onSelect = { label -> jumpSerial += 1; jump = (if (label == "◇") "Folders" else label) to jumpSerial },
                     wallpaperMode = wallpaperMode,
-                    modifier = Modifier.align(AbsoluteAlignment.BottomRight),
+                    side = alphabetSide,
+                    currentSection = jump?.first,
+                    modifier = Modifier.align(if (alphabetSide == AlphabetSide.LEFT)
+                        AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight),
                 )
             }
             if (showChrome) Box(Modifier.fillMaxWidth().background(if (wallpaperMode) Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.75f))) else Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background)))) {

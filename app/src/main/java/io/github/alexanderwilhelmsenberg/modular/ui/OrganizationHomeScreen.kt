@@ -3,6 +3,7 @@ package io.github.alexanderwilhelmsenberg.modular.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
@@ -124,6 +125,9 @@ internal fun OrganizationHomeScreen(
     listeningApps: List<LaunchableApp> = emptyList(),
     modulePageContent: @Composable (String, Boolean, (Boolean) -> Unit, (String) -> Unit) -> Unit = { _, _, _, _ -> },
     onActiveModuleChanged: (String?) -> Unit = {},
+    drawerPreferences: DrawerPreferences = DrawerPreferences(),
+    drawerHinge: DrawerHinge? = null,
+    onKeyboardHandler: (((KeyEvent) -> Boolean)?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val neutralFocusRequester = remember { FocusRequester() }
@@ -166,6 +170,8 @@ internal fun OrganizationHomeScreen(
     var routeDragToApps by remember { mutableStateOf(false) }
     var transitionJob by remember { mutableStateOf<Job?>(null) }
     var railJump by remember { mutableStateOf<String?>(null) }
+    var selectedRailSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedRailPage by rememberSaveable { mutableStateOf("home") }
     var railJumpPage by remember { mutableStateOf<HomePageId>(HomePageId.Home) }
     var railJumpSerial by remember { mutableIntStateOf(0) }
     var requestedPage by remember { mutableStateOf<HomePageId?>(null) }
@@ -351,6 +357,7 @@ internal fun OrganizationHomeScreen(
         if (workspaceMode && homeResetToken != observedWorkspaceResetToken) {
             editingWidgetGrid = false
             railJump = null
+            selectedRailSection = null
             railJumpPage = HomePageId.Home
             requestedPage = HomePageId.Home
             pageRequestSerial += 1
@@ -594,6 +601,7 @@ internal fun OrganizationHomeScreen(
                         }
                     } else null,
                     drawWallpaperScrim = !workspaceMode,
+                    alphabetSide = drawerPreferences.alphabetSide,
                 )
             })
         }
@@ -674,6 +682,10 @@ internal fun OrganizationHomeScreen(
                             externalJump = if (railJumpPage == page) railJump else null,
                             externalJumpSerial = if (railJumpPage == page) railJumpSerial else 0,
                             drawWallpaperScrim = false,
+                            alphabetSide = drawerPreferences.alphabetSide,
+                            reserveAlphabetGutter = true,
+                            twoColumnDrawer = drawerPreferences.twoColumns,
+                            drawerHinge = drawerHinge,
                         )
                     },
                 )
@@ -695,26 +707,61 @@ internal fun OrganizationHomeScreen(
                     (if (hasFeatured) listOf("★") else emptyList()) +
                         (if (hasFolders) listOf("◇") else emptyList()) + sections.map { it.label }
             }
-            if ((pageName == "home" || vertical.progress == 1f) &&
+            fun jumpToSection(label: String) {
+                val target = categoryRailId?.let { HomePageId.Category(it) } ?: HomePageId.Home
+                railJumpPage = target
+                railJump = if (label == "◇") "Folders" else label
+                selectedRailSection = label
+                selectedRailPage = if (categoryRailId == null) "home" else "category:$categoryRailId"
+                railJumpSerial += 1
+                if (target == HomePageId.Home) {
+                    requestedDrawerPage = HomePageId.Home
+                    drawerRequestSerial += 1
+                }
+                settle(true)
+            }
+            val showRail = (pageName == "home" || vertical.progress == 1f) &&
                 !searchVisible && searchQuery.isBlank() && !editingSearch && !editingWidgetGrid &&
-                !drawerPagerScrolling && alphabet.isNotEmpty()) AlphabetRail(
+                !drawerPagerScrolling && alphabet.isNotEmpty()
+            if (showRail) AlphabetRail(
                 alphabet = alphabet,
                 populated = alphabet.toSet(),
-                onSelect = { label ->
-                    val target = categoryRailId?.let { HomePageId.Category(it) } ?: HomePageId.Home
-                    railJumpPage = target
-                    railJump = if (label == "◇") "Folders" else label
-                    railJumpSerial += 1
-                    if (target == HomePageId.Home) {
-                        requestedDrawerPage = HomePageId.Home
-                        drawerRequestSerial += 1
-                    }
-                    settle(true)
-                },
+                onSelect = ::jumpToSection,
                 wallpaperMode = wallpaperMode,
-                modifier = Modifier.align(AbsoluteAlignment.BottomRight).navigationBarsPadding().padding(bottom = 72.dp),
+                side = drawerPreferences.alphabetSide,
+                currentSection = selectedRailSection.takeIf { selectedRailPage == drawerPageName },
+                modifier = Modifier.align(if (drawerPreferences.alphabetSide == AlphabetSide.LEFT)
+                    AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+                    .navigationBarsPadding().padding(bottom = 72.dp),
             )
             val focusRequester = remember { FocusRequester() }
+            val keyboardHandler by rememberUpdatedState<(KeyEvent) -> Boolean>({ event ->
+                if (editingWidgetGrid || showAppPopup != null || editPopup != null || shortcutApp != null ||
+                    searchAppAction != null || openFolderId != null || organizeApp != null ||
+                    folderAction != null || categoryMembers != null || editingFolderId != null || setupSorter) {
+                    false
+                } else when (val action = drawerKeyboardAction(event)) {
+                    DrawerKeyboardAction.Search -> {
+                        focusRequester.requestFocus()
+                        true
+                    }
+                    is DrawerKeyboardAction.Jump -> {
+                        if (!showRail) false else {
+                            val section = alphabet.firstOrNull { it.equals(action.section, ignoreCase = true) }
+                            if (section == null) false else {
+                                jumpToSection(section)
+                                true
+                            }
+                        }
+                    }
+                    null -> false
+                }
+            })
+            val registerKeyboardHandler by rememberUpdatedState(onKeyboardHandler)
+            DisposableEffect(Unit) {
+                registerKeyboardHandler { keyboardHandler(it) }
+                onDispose { registerKeyboardHandler(null) }
+            }
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
@@ -863,6 +910,7 @@ internal fun OrganizationHomeScreen(
                             drawerRequestSerial++
                             railJumpPage = HomePageId.Home
                             railJump = null
+                            selectedRailSection = null
                             railJumpSerial++
                             listState.requestScrollToItem(0)
                             activeDrawerList = listState

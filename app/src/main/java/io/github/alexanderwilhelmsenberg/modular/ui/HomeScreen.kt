@@ -183,10 +183,18 @@ fun HomeScreen(
     var savedColumnCount by rememberSaveable { mutableIntStateOf(1) }
     var widthAnchorId by rememberSaveable { mutableStateOf<String?>(null) }
     var widthAnchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    var restoredWidthAnchor by remember { mutableStateOf(false) }
     SideEffect {
-        if (viewportWidth > 0 && !searching && savedColumnCount != columns) {
-            rowIndices[widthAnchorId]?.let { listState.requestScrollToItem(it, widthAnchorOffset) }
-            savedColumnCount = columns
+        // A restored LazyListState index might have been measured using a different
+        // column layout. Use the saved row key after the current window has a width.
+        if (viewportWidth > 0 && !searching && (!restoredWidthAnchor || savedColumnCount != columns)) {
+            val id = widthAnchorId
+            val index = id?.let(rowIndices::get)
+            if (id == null || index != null || !catalog.isRefreshing) {
+                index?.let { listState.requestScrollToItem(it, widthAnchorOffset) }
+                savedColumnCount = columns
+                restoredWidthAnchor = true
+            }
         }
     }
     LaunchedEffect(listState, viewportWidth > 0, searching, columns, rows) {
@@ -196,7 +204,8 @@ fun HomeScreen(
             val key = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }?.key as? String
             key to listState.firstVisibleItemScrollOffset
         }.collect { (key, offset) ->
-            if (savedColumnCount == columns && rowIndices.containsKey(key)) {
+            if (!restoredWidthAnchor || savedColumnCount != columns) return@collect
+            if (key != null && rowIndices.containsKey(key)) {
                 widthAnchorId = key
                 widthAnchorOffset = offset
             } else if (key == "reachability-space") {

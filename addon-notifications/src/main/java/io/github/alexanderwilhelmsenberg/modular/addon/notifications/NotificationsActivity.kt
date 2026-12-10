@@ -2,6 +2,7 @@ package io.github.alexanderwilhelmsenberg.modular.addon.notifications
 
 import android.Manifest
 import android.app.Activity
+import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -21,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.WorkspaceSurfaceScope
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -140,6 +142,7 @@ class NotificationsActivity : Activity() {
 
 internal class NotificationInboxView(
     context: Context,
+    private val host: WorkspaceSurfaceScope? = null,
     private val setup: (() -> Unit)? = null,
 ) : ScrollView(context) {
     private val body = context.notificationColumn()
@@ -191,11 +194,6 @@ internal class NotificationInboxView(
             for (record in entries.take(16)) {
                 val line = record.publicText()?.take(160) ?: "Notification"
                 val label = "${time.format(Date(record.dateMillis))} · $line"
-                val open = {
-                    if (!sendNotificationIntent(context, detailIntent(context, record.ref))) {
-                        Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
-                    }
-                }
                 body.addView(InboxNotificationButton(context, if (record.value.isClearable) ({
                     if (!NotificationAccess.dismiss(context, record.ref)) {
                         Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
@@ -203,9 +201,26 @@ internal class NotificationInboxView(
                 }) else null).apply {
                     text = label
                     isAllCaps = false
-                    setOnClickListener { open() }
+                    setOnClickListener { open(record.ref) }
                 })
             }
+        }
+    }
+
+    private fun open(ref: NotificationRef) {
+        if (host != null && Build.VERSION.SDK_INT >= 33) {
+            val shown = runCatching {
+                val dialog = host.configureDialog(Dialog(context))
+                dialog.setContentView(NotificationDetailView(context, ref, fromPreview = false, close = dialog::dismiss))
+                dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                dialog.show()
+                dialog.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            }.isSuccess
+            if (shown) return
+        }
+        if (!sendNotificationIntent(context, detailIntent(context, ref))) {
+            Toast.makeText(context, "Notification is unavailable", Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -237,63 +252,74 @@ private class InboxNotificationButton(context: Context, private val dismiss: (()
 }
 
 class NotificationDetailActivity : Activity() {
-    private var handoff: DetailHandoffs.Handoff? = null
-    private var observation: Job? = null
-    private var replyEnabled = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        handoff = intent.getStringExtra(EXTRA_TICKET)?.let(DetailHandoffs::take)
-        // Draft and notification contents stay in memory for this live editor.
-        render()
+        val handoff = intent.getStringExtra(EXTRA_TICKET)?.let(DetailHandoffs::take)
+        setContentView(NotificationDetailView(this, handoff?.ref, handoff?.fromPreview == true, ::finish))
     }
 
-    override fun onStart() {
-        super.onStart()
+    companion object { internal const val EXTRA_TICKET = "notification_detail_ticket" }
+}
+
+/** One provider-owned, transient editor for embedded and standalone detail. */
+private class NotificationDetailView(
+    context: Context,
+    private val ref: NotificationRef?,
+    private val fromPreview: Boolean,
+    private val close: () -> Unit,
+) : ScrollView(context) {
+    private val body = context.notificationColumn()
+    private var observation: Job? = null
+    private var replyEnabled = false
+
+    init { addView(body); render() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
         observation = CoroutineScope(Dispatchers.Main.immediate).launch {
             NotificationAccess.revisions.collect { validateVisibleItem() }
         }
     }
 
-    override fun onStop() {
+    override fun onDetachedFromWindow() {
         observation?.cancel()
         observation = null
-        super.onStop()
+        super.onDetachedFromWindow()
     }
 
     private fun current(): LiveNotification? {
-        val detail = handoff ?: return null
-        val prefs = NotificationPreferences(this)
-        if (detail.fromPreview && !prefs.previews) return null
-        return NotificationAccess.active(this, prefs.allowed).firstOrNull { it.ref == detail.ref }
+        if (ref == null) return null
+        val prefs = NotificationPreferences(context)
+        if (fromPreview && !prefs.previews) return null
+        return NotificationAccess.active(context, prefs.allowed).firstOrNull { it.ref == ref }
     }
 
     private fun validateVisibleItem() {
         val item = current()
-        if (item == null || (replyEnabled && !NotificationAccess.canReply(this, item.ref))) render()
+        if (item == null || (replyEnabled && !NotificationAccess.canReply(context, item.ref))) render()
     }
 
     private fun render() {
         val item = current()
         replyEnabled = false
-        val body = notificationColumn()
+        body.removeAllViews()
         if (item == null) {
             body.heading("Notification unavailable")
-            body.button("Close", ::finish)
+            body.button("Close", close)
         } else {
             val ref = item.ref
-            body.heading(applicationLabel(item.packageName))
+            body.heading(context.applicationLabel(item.packageName))
             item.detailText()?.take(1_000)?.let { body.text(it) }
             if (item.value.notification.contentIntent != null) body.button("Open") {
-                if (current() != null && NotificationAccess.open(this, ref)) finish() else rejected()
+                if (current() != null && NotificationAccess.open(context, ref)) close() else rejected()
             }
             if (item.value.isClearable) body.button("Dismiss") {
-                if (current() != null && NotificationAccess.dismiss(this, ref)) finish() else rejected()
+                if (current() != null && NotificationAccess.dismiss(context, ref)) close() else rejected()
             }
-            if (NotificationAccess.canReply(this, ref)) {
+            if (NotificationAccess.canReply(context, ref)) {
                 replyEnabled = true
-                val draft = EditText(this).apply {
+                val draft = EditText(context).apply {
                     hint = "Reply"
                     isSaveEnabled = false
                     filters = arrayOf(android.text.InputFilter.LengthFilter(2_000))
@@ -302,21 +328,18 @@ class NotificationDetailActivity : Activity() {
                 body.addView(draft)
                 body.button("Send") {
                     if (draft.text.isNullOrBlank()) return@button
-                    if (current() != null && NotificationAccess.reply(this, ref, draft.text.toString())) finish()
+                    if (current() != null && NotificationAccess.reply(context, ref, draft.text.toString())) close()
                     else rejected()
                 }
             }
-            body.button("Close", ::finish)
+            body.button("Close", close)
         }
-        setContentView(ScrollView(this).apply { addView(body) })
     }
 
     private fun rejected() {
-        Toast.makeText(this, "This notification changed or the action is unavailable.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "This notification changed or the action is unavailable.", Toast.LENGTH_LONG).show()
         if (current() == null) render()
     }
-
-    companion object { internal const val EXTRA_TICKET = "notification_detail_ticket" }
 }
 
 internal fun Context.applicationLabel(pkg: String): String = try {

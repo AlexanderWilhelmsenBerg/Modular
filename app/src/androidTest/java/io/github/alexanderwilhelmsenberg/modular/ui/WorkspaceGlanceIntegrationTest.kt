@@ -16,6 +16,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
+import java.util.regex.Pattern
 import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -51,8 +52,9 @@ class WorkspaceGlanceIntegrationTest {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val providerVisible = device.wait(Until.hasObject(By.pkg(calendarPackage)), 10_000)
         assertTrue("Calendar setup Activity did not open. Foreground: ${device.currentPackageName}", providerVisible)
+        val permissionAction = By.text(Pattern.compile("Allow calendar access", Pattern.CASE_INSENSITIVE))
         assertTrue("Calendar setup did not expose the permission action",
-            device.wait(Until.hasObject(By.text("Allow calendar access")), 10_000))
+            device.wait(Until.hasObject(permissionAction), 10_000))
         device.pressBack()
         rule.waitUntil(15_000) {
             rule.onAllNodesWithTag("workspace-home").fetchSemanticsNodes().isNotEmpty()

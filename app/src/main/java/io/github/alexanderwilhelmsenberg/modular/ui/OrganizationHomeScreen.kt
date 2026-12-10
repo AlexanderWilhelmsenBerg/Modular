@@ -3,6 +3,7 @@ package io.github.alexanderwilhelmsenberg.modular.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.compose.BackHandler
@@ -57,6 +58,8 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.LauncherSearchContrac
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.alexanderwilhelmsenberg.modular.apps.*
@@ -144,6 +147,9 @@ internal fun OrganizationHomeScreen(
     listeningApps: List<LaunchableApp> = emptyList(),
     modulePageContent: @Composable (String, Boolean, (Boolean) -> Unit, (String) -> Unit) -> Unit = { _, _, _, _ -> },
     onActiveModuleChanged: (String?) -> Unit = {},
+    drawerPreferences: DrawerPreferences = DrawerPreferences(),
+    drawerHinge: DrawerHinge? = null,
+    onKeyboardHandler: (((KeyEvent) -> Boolean)?) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val neutralFocusRequester = remember { FocusRequester() }
@@ -181,11 +187,20 @@ internal fun OrganizationHomeScreen(
     val vertical = remember { WorkspaceVerticalState(savedAppsOpen) }
     var observedWorkspaceResetToken by rememberSaveable { mutableIntStateOf(homeResetToken) }
     var viewportHeight by remember { mutableIntStateOf(0) }
+    var workspaceTopPx by remember { mutableIntStateOf(0) }
+    val horizontalHinge = drawerHinge?.takeUnless { it.vertical }
+    val paneInsets = with(density) {
+        drawerVerticalInsets(viewportHeight.toDp(),
+            horizontalHinge?.let { (it.topPx - workspaceTopPx).toDp() },
+            horizontalHinge?.let { (it.bottomPx - workspaceTopPx).toDp() })
+    }
     var pointerActive by remember { mutableStateOf(false) }
     var routeDragToHome by remember { mutableStateOf(false) }
     var routeDragToApps by remember { mutableStateOf(false) }
     var transitionJob by remember { mutableStateOf<Job?>(null) }
     var railJump by remember { mutableStateOf<String?>(null) }
+    var selectedRailSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedRailPage by rememberSaveable { mutableStateOf("home") }
     var railJumpPage by remember { mutableStateOf<HomePageId>(HomePageId.Home) }
     var railJumpSerial by remember { mutableIntStateOf(0) }
     var requestedPage by remember { mutableStateOf<HomePageId?>(null) }
@@ -243,6 +258,7 @@ internal fun OrganizationHomeScreen(
                     drawerRequestSerial += 1
                     railJumpPage = HomePageId.Home
                     railJump = null
+                    selectedRailSection = null
                     railJumpSerial += 1
                     listState.requestScrollToItem(0)
                     activeDrawerList = listState
@@ -434,6 +450,7 @@ internal fun OrganizationHomeScreen(
         if (workspaceMode && homeResetToken != observedWorkspaceResetToken) {
             editingWidgetGrid = false
             railJump = null
+            selectedRailSection = null
             railJumpPage = HomePageId.Home
             requestedPage = HomePageId.Home
             pageRequestSerial += 1
@@ -490,6 +507,7 @@ internal fun OrganizationHomeScreen(
         .focusable(enabled = pageName == "home").clipToBounds()
         .background(if (wallpaperMode) Color.Transparent else MaterialTheme.colorScheme.background)
         .onSizeChanged { viewportHeight = it.height }
+        .onGloballyPositioned { if (horizontalHinge != null) workspaceTopPx = it.positionInWindow().y.roundToInt() }
         .then(if (workspaceMode) Modifier.nestedScroll(connection).pointerInput(workspaceGesturesEnabled) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -637,7 +655,8 @@ internal fun OrganizationHomeScreen(
                         onEditingChange = { editingWidgetGrid = it },
                         pageActive = pageName == pageKey,
                         clockActive = pageName == pageKey && vertical.progress < 1f,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(top = paneInsets.top, bottom = paneInsets.bottom),
+                        alphabetSide = drawerPreferences.alphabetSide,
                     )
                 } else HomeScreen(
                     catalog = catalog.copy(apps = apps),
@@ -683,13 +702,15 @@ internal fun OrganizationHomeScreen(
                         }
                     } else null,
                     drawWallpaperScrim = !workspaceMode,
+                    alphabetSide = drawerPreferences.alphabetSide,
                 )
             })
         }
         if (workspaceMode && workspacePage && sorter == null) {
             Box(Modifier.fillMaxSize().clipToBounds()
                 .offset { IntOffset(0, ((1f - vertical.progress) * viewportHeight).roundToInt()) }
-                .testTag("workspace-all-apps").then(hiddenSearchSemantics)) {
+                .testTag("workspace-all-apps").then(hiddenSearchSemantics)
+                .padding(top = paneInsets.top, bottom = paneInsets.bottom)) {
                 LauncherPages(
                     snapshot = snapshot,
                     pageSequence = snapshot.drawerSurfacePages(),
@@ -770,6 +791,10 @@ internal fun OrganizationHomeScreen(
                             externalJump = if (railJumpPage == page) railJump else null,
                             externalJumpSerial = if (railJumpPage == page) railJumpSerial else 0,
                             drawWallpaperScrim = false,
+                            alphabetSide = drawerPreferences.alphabetSide,
+                            reserveAlphabetGutter = true,
+                            twoColumnDrawer = drawerPreferences.twoColumns,
+                            drawerHinge = drawerHinge?.takeIf { it.vertical },
                         )
                     },
                 )
@@ -791,26 +816,61 @@ internal fun OrganizationHomeScreen(
                     (if (hasFeatured) listOf("★") else emptyList()) +
                         (if (hasFolders) listOf("◇") else emptyList()) + sections.map { it.label }
             }
-            if ((pageName == "home" || vertical.progress == 1f) &&
+            fun jumpToSection(label: String) {
+                val target = categoryRailId?.let { HomePageId.Category(it) } ?: HomePageId.Home
+                railJumpPage = target
+                railJump = if (label == "◇") "Folders" else label
+                selectedRailSection = label
+                selectedRailPage = if (categoryRailId == null) "home" else "category:$categoryRailId"
+                railJumpSerial += 1
+                if (target == HomePageId.Home) {
+                    requestedDrawerPage = HomePageId.Home
+                    drawerRequestSerial += 1
+                }
+                settle(true)
+            }
+            val showRail = (pageName == "home" || vertical.progress == 1f) &&
                 !searchVisible && searchQuery.isBlank() && !editingSearch && !editingWidgetGrid &&
-                !drawerPagerScrolling && alphabet.isNotEmpty()) AlphabetRail(
+                !drawerPagerScrolling && alphabet.isNotEmpty()
+            if (showRail) AlphabetRail(
                 alphabet = alphabet,
                 populated = alphabet.toSet(),
-                onSelect = { label ->
-                    val target = categoryRailId?.let { HomePageId.Category(it) } ?: HomePageId.Home
-                    railJumpPage = target
-                    railJump = if (label == "◇") "Folders" else label
-                    railJumpSerial += 1
-                    if (target == HomePageId.Home) {
-                        requestedDrawerPage = HomePageId.Home
-                        drawerRequestSerial += 1
-                    }
-                    settle(true)
-                },
+                onSelect = ::jumpToSection,
                 wallpaperMode = wallpaperMode,
-                modifier = Modifier.align(AbsoluteAlignment.BottomRight).navigationBarsPadding().padding(bottom = 72.dp),
+                side = drawerPreferences.alphabetSide,
+                currentSection = selectedRailSection.takeIf { selectedRailPage == drawerPageName },
+                modifier = Modifier.align(if (drawerPreferences.alphabetSide == AlphabetSide.LEFT)
+                    AbsoluteAlignment.BottomLeft else AbsoluteAlignment.BottomRight)
+                    .navigationBarsPadding().padding(top = paneInsets.top, bottom = maxOf(72.dp, paneInsets.bottom)),
             )
             val focusRequester = remember { FocusRequester() }
+            val keyboardHandler by rememberUpdatedState<(KeyEvent) -> Boolean>({ event ->
+                if (editingWidgetGrid || moduleInteractionActive || showAppPopup != null || editPopup != null || shortcutApp != null ||
+                    searchAppAction != null || openFolderId != null || organizeApp != null ||
+                    folderAction != null || categoryMembers != null || editingFolderId != null || setupSorter) {
+                    false
+                } else when (val action = drawerKeyboardAction(event)) {
+                    DrawerKeyboardAction.Search -> {
+                        focusRequester.requestFocus()
+                        true
+                    }
+                    is DrawerKeyboardAction.Jump -> {
+                        if (!showRail) false else {
+                            val section = alphabet.firstOrNull { it.equals(action.section, ignoreCase = true) }
+                            if (section == null) false else {
+                                jumpToSection(section)
+                                true
+                            }
+                        }
+                    }
+                    null -> false
+                }
+            })
+            val registerKeyboardHandler by rememberUpdatedState(onKeyboardHandler)
+            DisposableEffect(Unit) {
+                registerKeyboardHandler { keyboardHandler(it) }
+                onDispose { registerKeyboardHandler(null) }
+            }
             val focusManager = LocalFocusManager.current
             val keyboard = LocalSoftwareKeyboardController.current
             val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
@@ -927,7 +987,8 @@ internal fun OrganizationHomeScreen(
                 focusManager.clearFocus()
             }
             if (searchVisible) Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = 64.dp)
+                .statusBarsPadding().navigationBarsPadding().imePadding()
+                .padding(top = paneInsets.top, bottom = maxOf(64.dp, paneInsets.bottom))
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }) {
                 if (scoped != null) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -959,6 +1020,7 @@ internal fun OrganizationHomeScreen(
                             drawerRequestSerial++
                             railJumpPage = HomePageId.Home
                             railJump = null
+                            selectedRailSection = null
                             railJumpSerial++
                             listState.requestScrollToItem(0)
                             activeDrawerList = listState

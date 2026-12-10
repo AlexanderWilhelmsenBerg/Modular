@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -65,6 +66,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.alexanderwilhelmsenberg.modular.appearance.LocalThemeStyle
+import io.github.alexanderwilhelmsenberg.modular.appearance.studioClockStyle
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
 import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.apps.rememberAppIcon
@@ -120,6 +123,7 @@ internal fun WorkspaceHome(
     pageActive: Boolean = true,
     clockActive: Boolean = true,
     modifier: Modifier = Modifier,
+    alphabetSide: AlphabetSide = AlphabetSide.RIGHT,
 ) {
     val mainHome = pageId == "home"
     val foreground = if (wallpaperMode) Color.White else MaterialTheme.colorScheme.onSurface
@@ -167,11 +171,13 @@ internal fun WorkspaceHome(
     val sectionOrder = if (mainHome) preferences.sectionOrder.distinct().let { order ->
         if (editMode && WorkspaceSection.WIDGETS !in order) listOf(WorkspaceSection.WIDGETS) + order else order
     } else listOf(WorkspaceSection.CLOCK, WorkspaceSection.WIDGETS)
-    BoxWithConstraints(modifier.then(if (mainHome) Modifier else Modifier.statusBarsPadding()),
+    val leftRailInset = if (mainHome && alphabetSide == AlphabetSide.LEFT) WIDGET_RAIL_INSET_DP else 0
+    BoxWithConstraints(modifier.absolutePadding(left = leftRailInset.dp)
+        .then(if (mainHome) Modifier else Modifier.statusBarsPadding()),
         contentAlignment = AbsoluteAlignment.TopLeft) {
     // Primary Home keeps the rail lane. Widget pages use the full physical width.
     val geometry = calculateWidgetAreaGeometry(maxWidth.value.roundToInt() +
-        if (mainHome) 0 else WIDGET_RAIL_INSET_DP, preferences)
+        if (mainHome) leftRailInset else WIDGET_RAIL_INSET_DP, preferences)
     val gridLayout = packWidgetGrid(pageWidgets, preferences, geometry) { widget ->
         val limit = widgetLayoutLimits(widget)
         if (limit == null) 0 to 0 else limit.minContentWidthDp to limit.minContentHeightDp
@@ -421,7 +427,7 @@ private fun WorkspaceClock(preferences: WorkspacePreferences, foreground: Color,
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 64.dp, bottom = 24.dp)) {
         if (preferences.showClock) Text(DateFormat.getTimeFormat(context).format(Date(now)),
-            color = foreground, fontSize = 50.sp, lineHeight = 58.sp, fontWeight = FontWeight.Light)
+            color = foreground, style = studioClockStyle(LocalThemeStyle.current.clock))
         if (preferences.showDate) Text(DateFormat.getLongDateFormat(context).format(Date(now)),
             color = foreground.copy(alpha = 0.86f), style = MaterialTheme.typography.titleMedium)
         if (preferences.showBattery && battery != null) Text("Battery $battery%",

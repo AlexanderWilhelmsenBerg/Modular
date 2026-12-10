@@ -71,7 +71,7 @@ import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, THEME_STUDIO, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION }
 
 @Composable
 internal fun ModularApp(
@@ -106,6 +106,7 @@ internal fun ModularApp(
     onClearModuleEvents: () -> Unit = {},
     compositionContent: @Composable () -> Unit = {},
     appearanceContent: @Composable () -> Unit = {},
+    themeStudioContent: @Composable (() -> Unit) -> Unit = {},
     coreFeaturesContent: @Composable (() -> Unit) -> Unit = {},
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
@@ -127,6 +128,7 @@ internal fun ModularApp(
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
             SettingsPage.HOME_GRID, SettingsPage.QUICK_ACTION -> SettingsPage.HOME
             SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
+            SettingsPage.THEME_STUDIO -> SettingsPage.APPEARANCE
             SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
         }
@@ -245,6 +247,10 @@ internal fun ModularApp(
                     }
                 }
                 SettingsPage.APPEARANCE -> {
+                    item(key = "open-theme-studio") {
+                        SettingsRow("Theme Studio", "Preview and save colors, styles, and icons", SettingsIcon.APPEARANCE,
+                            Modifier.testTag("settings-open-theme-studio"), onClick = { currentPage = SettingsPage.THEME_STUDIO })
+                    }
                     item(key = "appearance-label") { SettingsSectionLabel("Theme") }
                     item(key = "appearance") {
                         Column(Modifier.fillMaxWidth()) {
@@ -252,6 +258,9 @@ internal fun ModularApp(
                         }
                     }
                     item(key = "home-appearance") { Column(Modifier.fillMaxWidth()) { appearanceContent() } }
+                }
+                SettingsPage.THEME_STUDIO -> {
+                    item(key = "theme-studio-content") { themeStudioContent { currentPage = SettingsPage.APPEARANCE } }
                 }
                 SettingsPage.ADDONS -> {
                     item(key = "addons-label") { SettingsSectionLabel("Modules") }
@@ -369,6 +378,7 @@ private val SettingsPage.title: String
         SettingsPage.HOME -> "Home"
         SettingsPage.HOME_GRID -> "Home grid"
         SettingsPage.APPEARANCE -> "Appearance"
+        SettingsPage.THEME_STUDIO -> "Theme Studio"
         SettingsPage.ADDONS -> "Add-ons"
         SettingsPage.UPDATES -> "Updates"
         SettingsPage.ADVANCED -> "Advanced"

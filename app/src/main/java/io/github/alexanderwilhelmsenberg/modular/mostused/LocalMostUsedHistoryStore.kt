@@ -45,6 +45,20 @@ class LocalMostUsedHistory internal constructor(
     private val counts: Map<Pair<AppKey, Long>, Int>,
     private val clockMillis: () -> Long,
 ) {
+    internal fun launchCounts(days: Int): Map<AppKey, Long> {
+        require(days in 1..RETAIN_DAYS)
+        val today = Math.floorDiv(clockMillis(), DAY_MILLIS)
+        val firstDay = today - days + 1
+        return buildMap {
+            counts.forEach { (identity, count) ->
+                val (app, day) = identity
+                if (day in firstDay..today && count > 0) {
+                    put(app, getOrDefault(app, 0L) + count)
+                }
+            }
+        }
+    }
+
     /** Seven-day half-life favors recent launches within the selected day window. */
     fun scores(days: Int): Map<AppKey, Double> {
         require(days in 1..RETAIN_DAYS)

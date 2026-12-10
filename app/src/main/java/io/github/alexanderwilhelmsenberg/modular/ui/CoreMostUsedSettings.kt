@@ -77,6 +77,7 @@ fun CoreMostUsedSettingsUi(
     var restrictedTipOpen by remember { mutableStateOf(false) }
     var resetConfirmOpen by remember { mutableStateOf(false) }
     var resetNotice by remember { mutableStateOf(false) }
+    var insightsOpen by rememberSaveable { mutableStateOf(false) }
     var pickerOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val byKey = remember(catalog) { catalog.associateBy { it.key } }
@@ -145,6 +146,15 @@ fun CoreMostUsedSettingsUi(
             }
         }
     }
+
+    SettingsRow(
+        title = "Launch insights",
+        description = "See which apps you open through Modular",
+        icon = SettingsIcon.STAR,
+        modifier = Modifier.testTag("settings-open-launch-insights"),
+        onClick = { insightsOpen = true },
+    )
+    if (insightsOpen) LaunchInsightsDialog(catalog, learningEnabled = enabled) { insightsOpen = false }
 
     if (restrictedTipOpen) AlertDialog(
         onDismissRequest = { restrictedTipOpen = false },

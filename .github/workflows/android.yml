@@ -46,13 +46,7 @@ jobs:
           for variant in debug release; do
             cp -- "$(find signed-core -type f -name "app-$variant.apk")" "assets/app-$variant.apk"
           done
-          cat > preview-notes.md <<'NOTES'
-          Modular 0.1.10 includes Agenda, Weather, and Notifications & Media in the Core APK. Choose your calendars, weather location, and notification options under **Settings → Productivity**.
-
-          Use **Home → Add widget** for Agenda, Weather, and Now Playing. Add the optional Inbox through **Settings → Productivity → Home → Add Notifications & Media to Home screens**. The old add-ons' trusted Home placements are migrated. Configure Android permissions and your preferences under Core.
-
-          Debug also updates from **Modular Settings → Updates**. Release users can install the signed preview APK below.
-          NOTES
-          gh release create modular-built-in-home-preview-0.1.10 --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular 0.1.10 Built-in Home Features Preview" \
-            --notes-file preview-notes.md assets/app-debug.apk assets/app-release.apk
+          tag=modular-built-in-home-preview-0.1.10
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" | jq -e --arg sha "$SOURCE_SHA" '.object.sha == $sha'
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft | jq -e '.isDraft'
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" assets/app-debug.apk assets/app-release.apk

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -103,14 +105,13 @@ class WorkspaceGlanceIntegrationTest {
             }
             repeat(3) { rule.onNodeWithTag("settings-back").performClick() }
             rule.waitUntil(15_000) { rule.onAllNodesWithTag("workspace-home").fetchSemanticsNodes().isNotEmpty() }
-            val width = device.displayWidth
-            val y = device.displayHeight / 2
-            assertTrue(device.swipe(width * 4 / 5, y, width / 5, y, 32))
+            val pages = rule.onNodeWithTag("launcher-pages")
+            pages.performTouchInput { swipeLeft() }
+            rule.onNodeWithTag("launcher-page:module:$component").assertIsDisplayed()
             assertTrue("Swiping from Home did not show the built-in Inbox",
                 device.wait(Until.hasObject(By.text("Inbox").pkg(core)), 10_000))
-            assertTrue(device.swipe(width / 5, y, width * 4 / 5, y, 32))
-            assertTrue("Swiping from the built-in Inbox did not return to Home",
-                device.wait(Until.gone(By.text("Inbox").pkg(core)), 10_000))
+            pages.performTouchInput { swipeRight() }
+            rule.onNodeWithTag("launcher-page:home").assertIsDisplayed()
         } finally {
             runBlocking {
                 if (store.currentSnapshot().modulePages.any { it.placementId == component }) {

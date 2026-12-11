@@ -57,6 +57,17 @@ class PortableBackupTest {
         assertEquals(emptyList<BackupWidget>(), backup.widgets)
     }
 
+    @Test fun homeRailAndPaddingSurviveBackupRestore() {
+        val home = layout.home.copy(showHomeAlphabet = false, homeHorizontalPaddingDp = 16, homeVerticalPaddingDp = 28)
+        val configured = layout.copy(home = home)
+        val restored = restoreBackupLayout(PortableBackupCodec.decode(PortableBackupCodec.encode(configured)),
+            mapOf(phone.id to 10L)).organization.workspacePreferences
+        assertFalse(restored.showHomeAlphabet)
+        assertEquals(16, restored.homeHorizontalPaddingDp)
+        assertEquals(28, restored.homeVerticalPaddingDp)
+        assertThrows(IllegalArgumentException::class.java) { PortableBackupCodec.encode(configured.copy(version = 3)) }
+    }
+
     @Test fun widgetStackKeepsItsSelectedPlaceholderWhenRestored() {
         val first = layout.widgets.single().copy(placementId = "first")
         val second = first.copy(provider = BackupComponent("example.other", "example.other.Widget"),

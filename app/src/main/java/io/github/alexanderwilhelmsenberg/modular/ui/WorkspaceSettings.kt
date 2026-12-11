@@ -40,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -54,6 +56,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.security.AndroidModuleIdentityResolver
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetLayoutLimits
+import io.github.alexanderwilhelmsenberg.modular.workspace.MAX_HOME_PADDING_DP
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePage
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceSection
@@ -104,6 +107,7 @@ fun WorkspaceSettingsUi(
     var deleteId by remember { mutableStateOf<String?>(null) }
     var editWidgetId by remember { mutableStateOf<Int?>(null) }
     var editWidgetArea by remember { mutableStateOf(false) }
+    var editHomePadding by rememberSaveable { mutableStateOf(false) }
     var selectedPageId by rememberSaveable { mutableStateOf(WorkspacePageId.HOME) }
     var sectionDraft by remember { mutableStateOf<List<WorkspaceSection>?>(null) }
     var sectionOrderError by remember { mutableStateOf<String?>(null) }
@@ -223,6 +227,17 @@ fun WorkspaceSettingsUi(
                 }
                 Text("Home layout", style = MaterialTheme.typography.titleMedium)
                 val prefs = snapshot.workspacePreferences
+                WorkspaceToggle("Alphabet navigation on Home", prefs.showHomeAlphabet, !busy,
+                    Modifier.testTag("workspace-home-alphabet")) {
+                    save(OrganizationEdit.SetWorkspacePreferences(prefs.copy(showHomeAlphabet = it)))
+                }
+                OutlinedButton(
+                    onClick = { error = null; editHomePadding = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().testTag("workspace-open-padding"),
+                ) {
+                    Text("Home padding · ${prefs.homeHorizontalPaddingDp} dp sides · ${prefs.homeVerticalPaddingDp} dp top and bottom")
+                }
                 WorkspaceToggle("Clock", prefs.showClock, !busy) {
                     save(OrganizationEdit.SetWorkspacePreferences(prefs.copy(showClock = it)))
                 }
@@ -415,6 +430,35 @@ fun WorkspaceSettingsUi(
             dismissButton = { TextButton(enabled = !busy, onClick = { deleteId = null }) { Text("Cancel") } },
         )
     }
+    if (editHomePadding) {
+        val prefs = snapshot.workspacePreferences
+        var horizontal by rememberSaveable { mutableStateOf(prefs.homeHorizontalPaddingDp) }
+        var vertical by rememberSaveable { mutableStateOf(prefs.homeVerticalPaddingDp) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) editHomePadding = false },
+            title = { Text("Home padding") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LayoutValueSlider("Left and right", "$horizontal dp", horizontal, 0..MAX_HOME_PADDING_DP,
+                        "workspace-horizontal-padding", { horizontal = it }, enabled = !busy)
+                    LayoutValueSlider("Top and bottom", "$vertical dp", vertical, 0..MAX_HOME_PADDING_DP,
+                        "workspace-vertical-padding", { vertical = it }, enabled = !busy)
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy && (horizontal != prefs.homeHorizontalPaddingDp || vertical != prefs.homeVerticalPaddingDp),
+                    modifier = Modifier.testTag("workspace-save-padding"),
+                    onClick = {
+                        val updated = prefs.copy(homeHorizontalPaddingDp = horizontal, homeVerticalPaddingDp = vertical)
+                        save(OrganizationEdit.SetWorkspacePreferences(updated)) { editHomePadding = false }
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editHomePadding = false }, enabled = !busy) { Text("Cancel") } },
+        )
+    }
     if (editWidgetArea) WidgetAreaEditor(
         preferences = snapshot.workspacePreferences,
         busy = busy,
@@ -600,10 +644,17 @@ private fun WorkspaceScreenRow(
 }
 
 @Composable
-private fun WorkspaceToggle(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun WorkspaceToggle(
+    label: String,
+    checked: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onChange: (Boolean) -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, Modifier.weight(1f).padding(top = 10.dp))
-        Switch(checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked, onCheckedChange = onChange, enabled = enabled,
+            modifier = modifier.semantics { contentDescription = label })
     }
 }
 

@@ -388,7 +388,7 @@ class WorkspaceWidgetController internal constructor(
             try {
                 val limits = layoutLimits(info)
                 val preferences = store.currentSnapshot().workspacePreferences
-                val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
+                val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences, stage.pageId)
                 val span = initialWidgetGridSpan(preferences, geometry,
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellWidth else 0,
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellHeight else 0,
@@ -461,7 +461,7 @@ class WorkspaceWidgetController internal constructor(
         } + newLimits
         val preferences = snapshot.workspacePreferences
         val screenWidth = context.resources.configuration.screenWidthDp
-        val geometry = calculateWidgetAreaGeometry(screenWidth, preferences)
+        val geometry = calculateWidgetAreaGeometry(screenWidth, preferences, anchor.pageId)
         val (width, height) = if (slot.popup == null) {
             val grid = packWidgetGrid(snapshot.visibleWidgets.filter { it.pageId == anchor.pageId }, preferences, geometry) { widget ->
                 layoutLimits(widget)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
@@ -502,7 +502,7 @@ class WorkspaceWidgetController internal constructor(
         val pageId = snapshot.widgets.firstOrNull { it.placementId == slot.anchorId }?.pageId ?: return emptyList()
         val next = snapshot.copy(widgets = snapshot.widgets.unstack(slot), widgetSlots = snapshot.widgetSlots - slot)
         val preferences = next.workspacePreferences
-        val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
+        val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences, pageId)
         return packWidgetGrid(next.visibleWidgets.filter { it.pageId == pageId }, preferences, geometry) { widget ->
             slotLayoutLimits(widget, next)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)
         }.cells.filter { it.widget.placementId in slot.members }
@@ -695,7 +695,7 @@ class WorkspaceWidgetController internal constructor(
             val limits = slotLayoutLimits(widget, snapshot)
                 ?: return Result.failure(IllegalStateException("Widget provider is unavailable"))
             val preferences = snapshot.workspacePreferences
-            val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences)
+            val geometry = calculateWidgetAreaGeometry(context.resources.configuration.screenWidthDp, preferences, widget.pageId)
             val pageWidgets = snapshot.visibleWidgets.filter { it.pageId == widget.pageId }
             val current = packWidgetGrid(pageWidgets, preferences, geometry) { item ->
                 slotLayoutLimits(item, snapshot)?.let { it.minContentWidthDp to it.minContentHeightDp } ?: (0 to 0)

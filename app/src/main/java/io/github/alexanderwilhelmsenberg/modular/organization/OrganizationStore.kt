@@ -19,6 +19,7 @@ import io.github.alexanderwilhelmsenberg.modular.mostused.decodeMostUsedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.encodeMostUsedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.mostUsedSettingsKey
 import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningPreferences
+import io.github.alexanderwilhelmsenberg.modular.workspace.MAX_HOME_PADDING_DP
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePage
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
@@ -509,6 +510,10 @@ private fun validate(snapshot: OrganizationSnapshot) {
             OrganizationLimits.MIN_GRID_ROW_HEIGHT_DP..OrganizationLimits.MAX_GRID_ROW_HEIGHT_DP) {
         "Invalid widget area settings"
     }
+    require(snapshot.workspacePreferences.homeHorizontalPaddingDp in 0..MAX_HOME_PADDING_DP &&
+        snapshot.workspacePreferences.homeVerticalPaddingDp in 0..MAX_HOME_PADDING_DP) {
+        "Invalid Home padding"
+    }
     val validWidgetPages = workspaceIds.mapTo(HashSet()) { WorkspacePageId.widget(it) }
     validWidgetPages.add(WorkspacePageId.HOME)
     val placementIds = snapshot.widgets.associateBy { it.placementId }
@@ -682,13 +687,18 @@ private fun validAppKey(key: AppKey): Boolean = key.packageName.isNotBlank() &&
     val widgetGapDp: Int = 12,
     val gridColumnCount: Int = 4,
     val gridRowHeightDp: Int = 96,
+    val showHomeAlphabet: Boolean = true,
+    val homeHorizontalPaddingDp: Int = 0,
+    val homeVerticalPaddingDp: Int = 0,
 ) {
     fun public() = WorkspacePreferences(showClock, showDate, showBattery, sectionOrder,
-        widgetAreaWidthPercent, widgetMarginDp, widgetGapDp, gridColumnCount, gridRowHeightDp)
+        widgetAreaWidthPercent, widgetMarginDp, widgetGapDp, gridColumnCount, gridRowHeightDp,
+        showHomeAlphabet, homeHorizontalPaddingDp, homeVerticalPaddingDp)
     companion object { fun from(preferences: WorkspacePreferences) = SavedWorkspacePreferences(
         preferences.showClock, preferences.showDate, preferences.showBattery, preferences.sectionOrder,
         preferences.widgetAreaWidthPercent, preferences.widgetMarginDp, preferences.widgetGapDp,
-        preferences.gridColumnCount, preferences.gridRowHeightDp) }
+        preferences.gridColumnCount, preferences.gridRowHeightDp,
+        preferences.showHomeAlphabet, preferences.homeHorizontalPaddingDp, preferences.homeVerticalPaddingDp) }
 }
 @Serializable private data class SavedWidget(val appWidgetId: Int, val pageId: String,
     val provider: String, val heightDp: Int, val hostToken: String = "",

@@ -3,6 +3,15 @@ package io.github.alexanderwilhelmsenberg.modular.workspace
 /** Reserved for the alphabet rail: a 48 dp touch lane and an 8 dp visual offset. */
 const val WIDGET_RAIL_INSET_DP = 56
 
+internal fun WorkspacePreferences.homeAlphabetInsetDp(pageId: String): Int =
+    if (pageId == WorkspacePageId.HOME && showHomeAlphabet) WIDGET_RAIL_INSET_DP else 0
+
+internal fun WorkspacePreferences.horizontalHomePaddingDp(screenWidthDp: Int, pageId: String): Int {
+    val contentWidth = (screenWidthDp - homeAlphabetInsetDp(pageId)).coerceAtLeast(0)
+    return homeHorizontalPaddingDp.coerceIn(0, MAX_HOME_PADDING_DP)
+        .coerceAtMost((contentWidth - 2).coerceAtLeast(0) / 2)
+}
+
 /** Horizontal widget bounds, measured from the start of the screen in dp. */
 data class WidgetAreaGeometry(
     val leftDp: Int,
@@ -15,15 +24,17 @@ data class WidgetAreaGeometry(
 }
 
 /**
- * The rail is excluded first. Margin is applied at both edges of the remaining space,
+ * The rail and Home padding are excluded first. Widget margin is applied at both edges,
  * then the selected percentage is centered within it. A narrow screen reduces the
  * effective margin and gap so all returned dimensions stay nonnegative.
  */
 fun calculateWidgetAreaGeometry(
     screenWidthDp: Int,
     preferences: WorkspacePreferences,
+    pageId: String = WorkspacePageId.HOME,
 ): WidgetAreaGeometry {
-    val availableDp = (screenWidthDp.coerceAtLeast(0) - WIDGET_RAIL_INSET_DP).coerceAtLeast(0)
+    val availableDp = (screenWidthDp.coerceAtLeast(0) - preferences.homeAlphabetInsetDp(pageId) -
+        2 * preferences.horizontalHomePaddingDp(screenWidthDp, pageId)).coerceAtLeast(0)
     val marginDp = preferences.widgetMarginDp.coerceIn(0, 48)
         .coerceAtMost((availableDp - 2).coerceAtLeast(0) / 2)
     val contentWidthDp = availableDp - 2 * marginDp

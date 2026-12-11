@@ -68,7 +68,8 @@ internal fun captureBackupLayout(
         preferences.sectionOrder.filterNot { it == WorkspaceSection.MOST_USED }.map { BackupHomeSection.valueOf(it.name) },
         preferences.widgetAreaWidthPercent, preferences.widgetMarginDp, preferences.widgetGapDp,
         preferences.gridColumnCount, preferences.gridRowHeightDp, listening.enabled,
-        BackupHeadset.valueOf(listening.kind.name), listening.apps.map(::app))
+        BackupHeadset.valueOf(listening.kind.name), listening.apps.map(::app),
+        preferences.showHomeAlphabet, preferences.homeHorizontalPaddingDp, preferences.homeVerticalPaddingDp)
     val widgets = snapshot.widgets.map {
         val page = if (it.pageId == WorkspacePageId.HOME) BackupPage.Home
             else BackupPage.Widget(it.pageId.removePrefix(WorkspacePageId.WIDGET_PREFIX))
@@ -91,7 +92,8 @@ internal fun captureBackupLayout(
         is QuickAction.Popup -> BackupQuickAction.Popup(owner(action.owner))
         is QuickAction.Module -> BackupQuickAction.Module(action.placementId)
     }
-    return PortableBackup(createdAtEpochMillis = createdAt, profiles = profiles.values.toList(),
+    return PortableBackup(version = if (home.hasCustomHomeInsets) BACKUP_VERSION else 3,
+        createdAtEpochMillis = createdAt, profiles = profiles.values.toList(),
         pageOrder = snapshot.pageOrder.map {
             when (it) {
                 HomePageId.Home -> BackupPage.Home
@@ -182,7 +184,8 @@ internal fun restoreBackupLayout(
             },
             workspacePreferences = WorkspacePreferences(home.showClock, home.showDate, home.showBattery,
                 home.sectionOrder.map { WorkspaceSection.valueOf(it.name) } + WorkspaceSection.MOST_USED,
-                home.widgetAreaWidthPercent, home.widgetMarginDp, home.widgetGapDp, home.gridColumnCount, home.gridRowHeightDp),
+                home.widgetAreaWidthPercent, home.widgetMarginDp, home.widgetGapDp, home.gridColumnCount, home.gridRowHeightDp,
+                home.showHomeAlphabet, home.homeHorizontalPaddingDp, home.homeVerticalPaddingDp),
             widgets = backup.widgets.mapIndexedNotNull { index, widget ->
                 if (widget.placementId in unavailablePopupWidgets) return@mapIndexedNotNull null
                 val page = when (val target = widget.page) {

@@ -27,7 +27,9 @@ import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationLimits
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetLayoutLimits
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePreferences
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidget
-import io.github.alexanderwilhelmsenberg.modular.workspace.WIDGET_RAIL_INSET_DP
+import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspacePageId
+import io.github.alexanderwilhelmsenberg.modular.workspace.homeAlphabetInsetDp
+import io.github.alexanderwilhelmsenberg.modular.workspace.horizontalHomePaddingDp
 import io.github.alexanderwilhelmsenberg.modular.workspace.calculateWidgetAreaGeometry
 import io.github.alexanderwilhelmsenberg.modular.workspace.gridSpanHeightDp
 import io.github.alexanderwilhelmsenberg.modular.workspace.gridSpanWidthDp
@@ -50,6 +52,8 @@ internal fun WidgetAreaEditor(
     val draft = preferences.copy(widgetAreaWidthPercent = width, widgetMarginDp = margin, widgetGapDp = gap)
     val screenWidth = LocalConfiguration.current.screenWidthDp
     val geometry = calculateWidgetAreaGeometry(screenWidth, draft)
+    val availableWidth = (screenWidth - draft.homeAlphabetInsetDp(WorkspacePageId.HOME) -
+        2 * draft.horizontalHomePaddingDp(screenWidth, WorkspacePageId.HOME)).coerceAtLeast(0)
     val changed = draft != preferences
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -57,7 +61,7 @@ internal fun WidgetAreaEditor(
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Available width after the alphabet rail: ${(screenWidth - WIDGET_RAIL_INSET_DP).coerceAtLeast(0)} dp. Current widget area: ${geometry.widthDp} dp.",
+                Text("Home content width: $availableWidth dp. Widget area: ${geometry.widthDp} dp.",
                     style = MaterialTheme.typography.bodySmall)
                 LayoutValueSlider("Area width", "$width%", width, 50..100,
                     "workspace-widget-area-width", { width = it }, enabled = !busy)
@@ -65,7 +69,7 @@ internal fun WidgetAreaEditor(
                     "workspace-widget-margin", { margin = it }, enabled = !busy)
                 LayoutValueSlider("Spacing between widgets", "$gap dp", gap, 0..48,
                     "workspace-widget-gap", { gap = it }, enabled = !busy)
-                Text("Set the edge margin to 0 dp to place widgets against the available edges. The alphabet rail keeps its touch space.",
+                Text("A 0 dp edge margin aligns the widget area with the padded Home content.",
                     style = MaterialTheme.typography.bodySmall)
                 Text("Widgets that need more space use wider grid spans when possible.",
                     style = MaterialTheme.typography.bodySmall)
@@ -92,7 +96,7 @@ internal fun WidgetSizeEditor(
 ) {
     val scope = rememberCoroutineScope()
     val screenWidth = LocalConfiguration.current.screenWidthDp
-    val geometry = calculateWidgetAreaGeometry(screenWidth, preferences)
+    val geometry = calculateWidgetAreaGeometry(screenWidth, preferences, widget.pageId)
     val initial = resolveWidgetGridSpan(widget, preferences, geometry,
         limits.minContentWidthDp, limits.minContentHeightDp)
     val gridColumns = preferences.gridColumnCount.coerceIn(1, 12)

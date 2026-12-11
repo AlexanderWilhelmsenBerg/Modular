@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -79,7 +78,8 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.calculateWidgetAreaGe
 import io.github.alexanderwilhelmsenberg.modular.workspace.WidgetGridBand
 import io.github.alexanderwilhelmsenberg.modular.workspace.groupWidgetGridBands
 import io.github.alexanderwilhelmsenberg.modular.workspace.packWidgetGrid
-import io.github.alexanderwilhelmsenberg.modular.workspace.WIDGET_RAIL_INSET_DP
+import io.github.alexanderwilhelmsenberg.modular.workspace.homeAlphabetInsetDp
+import io.github.alexanderwilhelmsenberg.modular.workspace.horizontalHomePaddingDp
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetLayoutLimits
 import java.util.Date
 import kotlinx.coroutines.launch
@@ -171,13 +171,13 @@ internal fun WorkspaceHome(
     val sectionOrder = if (mainHome) preferences.sectionOrder.distinct().let { order ->
         if (editMode && WorkspaceSection.WIDGETS !in order) listOf(WorkspaceSection.WIDGETS) + order else order
     } else listOf(WorkspaceSection.CLOCK, WorkspaceSection.WIDGETS)
-    val leftRailInset = if (mainHome && alphabetSide == AlphabetSide.LEFT) WIDGET_RAIL_INSET_DP else 0
-    BoxWithConstraints(modifier.absolutePadding(left = leftRailInset.dp)
-        .then(if (mainHome) Modifier else Modifier.statusBarsPadding()),
+    BoxWithConstraints(modifier.then(if (mainHome) Modifier else Modifier.statusBarsPadding()),
         contentAlignment = AbsoluteAlignment.TopLeft) {
-    // Primary Home keeps the rail lane. Widget pages use the full physical width.
-    val geometry = calculateWidgetAreaGeometry(maxWidth.value.roundToInt() +
-        if (mainHome) leftRailInset else WIDGET_RAIL_INSET_DP, preferences)
+    val screenWidthDp = maxWidth.value.roundToInt()
+    val railInset = preferences.homeAlphabetInsetDp(pageId).dp
+    val horizontalPadding = preferences.horizontalHomePaddingDp(screenWidthDp, pageId).dp
+    val verticalPadding = preferences.homeVerticalPaddingDp.dp
+    val geometry = calculateWidgetAreaGeometry(screenWidthDp, preferences, pageId)
     val gridLayout = packWidgetGrid(pageWidgets, preferences, geometry) { widget ->
         val limit = widgetLayoutLimits(widget)
         if (limit == null) 0 to 0 else limit.minContentWidthDp to limit.minContentHeightDp
@@ -221,7 +221,12 @@ internal fun WorkspaceHome(
                 }
             }
         }.testTag("workspace-home"),
-        contentPadding = PaddingValues(top = 72.dp, bottom = 124.dp),
+        contentPadding = PaddingValues.Absolute(
+            left = horizontalPadding + if (alphabetSide == AlphabetSide.LEFT) railInset else 0.dp,
+            top = 72.dp + verticalPadding,
+            right = horizontalPadding + if (alphabetSide == AlphabetSide.RIGHT) railInset else 0.dp,
+            bottom = 124.dp + verticalPadding,
+        ),
     ) {
         item(key = "workspace-empty-top") {
             Box(Modifier.fillMaxWidth().height(52.dp)
@@ -229,7 +234,7 @@ internal fun WorkspaceHome(
                 .testTag("workspace-empty-edit-space"))
         }
         if (pageTitle != null) item(key = "page-heading") {
-            Text(pageTitle, Modifier.fillMaxWidth().padding(start = 24.dp, end = 64.dp, bottom = 18.dp),
+            Text(pageTitle, Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 18.dp),
                 style = MaterialTheme.typography.titleLarge, color = foreground)
         }
         sectionOrder.forEach { section ->
@@ -248,7 +253,7 @@ internal fun WorkspaceHome(
                         Row(Modifier.fillMaxWidth()
                             .background(if (wallpaperMode) Color.Black.copy(alpha = 0.8f)
                                 else MaterialTheme.colorScheme.surface)
-                            .padding(start = 16.dp, end = 64.dp)
+                            .padding(horizontal = 16.dp)
                             .testTag("workspace-widget-edit-header"),
                             verticalAlignment = Alignment.CenterVertically) {
                             Text("Arrange widgets", Modifier.weight(1f), color = foreground,
@@ -425,7 +430,7 @@ private fun WorkspaceClock(preferences: WorkspacePreferences, foreground: Color,
             if (registered) context.unregisterReceiver(receiver)
         }
     }
-    Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 64.dp, bottom = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
         if (preferences.showClock) Text(DateFormat.getTimeFormat(context).format(Date(now)),
             color = foreground, style = studioClockStyle(LocalThemeStyle.current.clock))
         if (preferences.showDate) Text(DateFormat.getLongDateFormat(context).format(Date(now)),

@@ -46,6 +46,8 @@ data class WorkspaceWidget(
 internal fun legacyWidgetPlacementId(appWidgetId: Int): String =
     UUID.nameUUIDFromBytes("modular-widget-placement:$appWidgetId".encodeToByteArray()).toString()
 
+internal const val MAX_HOME_PADDING_DP = 48
+
 enum class WorkspaceSection { CLOCK, WIDGETS, MOST_USED, LISTENING }
 
 data class WorkspacePreferences(
@@ -58,6 +60,9 @@ data class WorkspacePreferences(
     val widgetGapDp: Int = 12,
     val gridColumnCount: Int = 4,
     val gridRowHeightDp: Int = 96,
+    val showHomeAlphabet: Boolean = true,
+    val homeHorizontalPaddingDp: Int = 0,
+    val homeVerticalPaddingDp: Int = 0,
 )
 
 data class ListeningPreferences(

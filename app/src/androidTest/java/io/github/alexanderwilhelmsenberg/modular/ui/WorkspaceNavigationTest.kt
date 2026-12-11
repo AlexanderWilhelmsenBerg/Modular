@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
@@ -19,12 +21,15 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.platform.app.InstrumentationRegistry
@@ -48,12 +53,58 @@ import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 
 /** Exercises the composed launcher, rather than the isolated legacy HomeScreen. */
 class WorkspaceNavigationTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    @Test fun homeAlphabetAndPaddingApplyWithoutChangingTheDrawerRail() {
+        val store = OrganizationStore(rule.activity)
+        val original = runBlocking { store.currentSnapshot().workspacePreferences }
+        val emptySpace = rule.onNodeWithTag("workspace-empty-edit-space")
+        try {
+            waitForHome()
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("alphabet-rail").fetchSemanticsNodes().isNotEmpty() }
+            val before = emptySpace.fetchSemanticsNode().boundsInRoot
+            rule.onNodeWithTag("home-settings").performClick()
+            rule.onNodeWithTag("settings-open-productivity").performClick()
+            rule.onNodeWithTag("settings-open-home").performClick()
+            val toggle = rule.onNodeWithTag("workspace-home-alphabet")
+            toggle.performScrollTo().assertIsOn().performClick()
+            rule.waitUntil(15_000) {
+                runCatching { toggle.assertIsOff() }.isSuccess
+            }
+            rule.onNodeWithTag("workspace-open-padding").performScrollTo().performClick()
+            rule.onNodeWithTag("workspace-horizontal-padding").performSemanticsAction(SemanticsActions.SetProgress) { it(16f) }
+            rule.onNodeWithTag("workspace-vertical-padding").performSemanticsAction(SemanticsActions.SetProgress) { it(24f) }
+            rule.onNodeWithTag("workspace-save-padding").performClick()
+            rule.waitUntil(15_000) {
+                runBlocking {
+                    val saved = store.currentSnapshot().workspacePreferences
+                    !saved.showHomeAlphabet && saved.homeHorizontalPaddingDp == 16 && saved.homeVerticalPaddingDp == 24
+                }
+            }
+            repeat(3) { rule.onNodeWithTag("settings-back").performClick() }
+            waitForHome()
+            rule.onNodeWithTag("alphabet-rail").assertDoesNotExist()
+            val after = emptySpace.fetchSemanticsNode().boundsInRoot
+            val density = rule.activity.resources.displayMetrics.density
+            assertTrue("The extra vertical space should shift Home content by 24 dp",
+                abs((after.top - before.top) / density - 24) <= 2)
+            assertTrue("The old 56 dp rail lane should be released, then 16 dp added on each side",
+                abs((after.width - before.width) / density - 24) <= 2)
+            rule.onNodeWithTag("workspace-apps-action").performClick()
+            waitForAllApps()
+            rule.onNodeWithTag("alphabet-rail").assertIsDisplayed()
+        } finally {
+            runBlocking {
+                store.update(OrganizationBatch(listOf(OrganizationEdit.SetWorkspacePreferences(original)))).getOrThrow()
+            }
+        }
+    }
 
     @Test fun horizontalPagesStayOnTheirOwnVerticalSurface() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

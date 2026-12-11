@@ -1,5 +1,7 @@
 package io.github.alexanderwilhelmsenberg.modular.backup
 
+import io.github.alexanderwilhelmsenberg.modular.workspace.MAX_HOME_PADDING_DP
+
 import io.github.alexanderwilhelmsenberg.modular.workspace.WorkspaceWidgetSlot
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -57,6 +59,7 @@ internal object PortableBackupCodec {
         require(backup.version >= 3 || backup.appearance.themeStudio == null) {
             "Theme Studio presets require backup version 3"
         }
+        require(backup.version >= 4 || !backup.home.hasCustomHomeInsets) { "Home navigation and padding settings require backup version 4" }
         require(backup.createdAtEpochMillis in 0L..253_402_300_799_999L) { "Invalid backup date" }
         val profileIds = uniqueIds(backup.profiles.map { it.id }, 32)
         require(backup.profiles.count { it.primary } == 1) { "Invalid backup profiles" }
@@ -164,7 +167,8 @@ internal object PortableBackupCodec {
     private fun BackupHome.valid(): Boolean =
         sectionOrder.size == BackupHomeSection.entries.size && sectionOrder.toSet() == BackupHomeSection.entries.toSet() &&
             widgetAreaWidthPercent in 50..100 && widgetMarginDp in 0..48 && widgetGapDp in 0..48 &&
-            gridColumnCount in 1..12 && gridRowHeightDp in 32..256 && unique(listeningApps, 64)
+            gridColumnCount in 1..12 && gridRowHeightDp in 32..256 && unique(listeningApps, 64) &&
+            homeHorizontalPaddingDp in 0..MAX_HOME_PADDING_DP && homeVerticalPaddingDp in 0..MAX_HOME_PADDING_DP
 
     private fun BackupComponent.valid(): Boolean =
         packageName.length in 1..255 && className.length in 1..512 &&

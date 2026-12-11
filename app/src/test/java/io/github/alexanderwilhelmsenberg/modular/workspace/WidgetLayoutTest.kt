@@ -54,6 +54,15 @@ class WidgetLayoutTest {
         assertEquals(166, geometry.halfCellWidthDp)
     }
 
+    @Test fun hiddenHomeAlphabetReleasesItsLaneAndBothHomeEdgesRespectPadding() {
+        val padded = WorkspacePreferences(widgetMarginDp = 0, homeHorizontalPaddingDp = 16)
+        val hidden = padded.copy(showHomeAlphabet = false)
+        assertEquals(312, calculateWidgetAreaGeometry(400, padded).widthDp)
+        assertEquals(368, calculateWidgetAreaGeometry(400, hidden).widthDp)
+        assertEquals(368, calculateWidgetAreaGeometry(400, padded, WorkspacePageId.widget("extra")).widthDp)
+        assertEquals(2, calculateWidgetAreaGeometry(62, padded).widthDp)
+    }
+
     @Test fun selectedWidthIsCenteredInsideMargins() {
         val geometry = calculateWidgetAreaGeometry(400, WorkspacePreferences(
             widgetAreaWidthPercent = 50, widgetMarginDp = 20, widgetGapDp = 10))

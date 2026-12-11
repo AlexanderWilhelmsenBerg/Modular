@@ -1,11 +1,13 @@
 package io.github.alexanderwilhelmsenberg.modular.backup
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Required
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal const val BACKUP_FORMAT = "modular-launcher-backup"
-internal const val BACKUP_VERSION = 3
+internal const val BACKUP_VERSION = 4
 
 /** Versioned file format. These types deliberately contain no runtime or persisted store state. */
 @Serializable
@@ -108,6 +110,7 @@ internal enum class BackupHomeSection { CLOCK, WIDGETS, LISTENING }
 @Serializable
 internal enum class BackupHeadset { ANY, WIRED, USB, BLUETOOTH }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class BackupHome(
     val showClock: Boolean = true,
@@ -122,7 +125,13 @@ internal data class BackupHome(
     val listeningEnabled: Boolean = false,
     val listeningHeadset: BackupHeadset = BackupHeadset.ANY,
     val listeningApps: List<BackupApp> = emptyList(),
-)
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val showHomeAlphabet: Boolean = true,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val homeHorizontalPaddingDp: Int = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val homeVerticalPaddingDp: Int = 0,
+) {
+    val hasCustomHomeInsets: Boolean
+        get() = !showHomeAlphabet || homeHorizontalPaddingDp != 0 || homeVerticalPaddingDp != 0
+}
 
 @Serializable
 internal data class BackupNamedPage(val id: String, val name: String, val enabled: Boolean = true)

@@ -829,7 +829,7 @@ internal fun OrganizationHomeScreen(
                 }
                 settle(true)
             }
-            val showRail = (pageName == "home" || vertical.progress == 1f) &&
+            val showRail = (vertical.progress == 1f || (pageName == "home" && snapshot.workspacePreferences.showHomeAlphabet)) &&
                 !searchVisible && searchQuery.isBlank() && !editingSearch && !editingWidgetGrid &&
                 !drawerPagerScrolling && alphabet.isNotEmpty()
             if (showRail) AlphabetRail(

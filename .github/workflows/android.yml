@@ -49,15 +49,14 @@ jobs:
             adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am force-stop com.google.android.apps.nexuslauncher
-            runner=io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest "$runner" > built-in-device.log
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-device.log
             cat built-in-device.log
             adb logcat -d -s WorkspaceGlance:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
             grep -Eq '^OK \(.* tests?\)' built-in-device.log
             adb install addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
             adb install addon-weather/build/outputs/apk/debug/addon-weather-debug.apk
             adb install addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest "$runner" > built-in-with-legacy.log
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-with-legacy.log
             cat built-in-with-legacy.log
             grep -Eq '^OK \(.* tests?\)' built-in-with-legacy.log
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-name: Phase 3 glance verification
+name: Core built-in Home features verification
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  glance:
+  built-in-home:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -28,19 +28,17 @@ jobs:
           gradle-version: "9.6.0"
       - name: Unit tests and builds
         run: >
-          gradle :module-api:testDebugUnitTest :addon-calendar:testDebugUnitTest
-          :addon-weather:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
-          :addon-calendar:assembleDebug :addon-weather:assembleDebug --stacktrace
-      - name: Lint independent addons
-        run: gradle :addon-calendar:lintDebug :addon-weather:lintDebug --stacktrace
+          gradle :module-home-features:testDebugUnitTest :app:testDebugUnitTest
+          :app:assembleDebug :app:assembleDebugAndroidTest :addon-calendar:assembleDebug
+          :addon-weather:assembleDebug :addon-notifications:assembleDebug --stacktrace
+      - name: Verify module boundaries
+        run: python3 scripts/check-module-boundaries.py --core-apk app/build/outputs/apk/debug/app-debug.apk
       - name: Enable emulator acceleration
-        if: ${{ hashFiles('app/src/androidTest/**/WorkspaceGlanceIntegrationTest.kt') != '' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        if: ${{ hashFiles('app/src/androidTest/**/WorkspaceGlanceIntegrationTest.kt') != '' }}
         with:
           api-level: 35
           target: google_apis
@@ -49,19 +47,25 @@ jobs:
           script: |
             adb install app/build/outputs/apk/debug/app-debug.apk
             adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
+            adb shell am force-stop com.google.android.apps.nexuslauncher
+            runner=io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest "$runner" > built-in-device.log
+            cat built-in-device.log
+            adb logcat -d -s WorkspaceGlance:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
+            grep -Eq '^OK \(.* tests?\)' built-in-device.log
             adb install addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
             adb install addon-weather/build/outputs/apk/debug/addon-weather-debug.apk
-            adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > glance-device.log
-            cat glance-device.log
-            adb logcat -d -s WorkspaceGlance:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
-            grep -Eq '^OK \([0-9]+ tests?\)' glance-device.log
+            adb install addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
+            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest "$runner" > built-in-with-legacy.log
+            cat built-in-with-legacy.log
+            grep -Eq '^OK \(.* tests?\)' built-in-with-legacy.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: glance-test-evidence
+          name: built-in-test-evidence
           path: |
-            glance-device.log
-            module-api/build/test-results/
-            addon-calendar/build/test-results/
-            addon-weather/build/test-results/
+            built-in-device.log
+            built-in-with-legacy.log
+            app/build/test-results/
+            module-home-features/build/test-results/

@@ -4,4 +4,7 @@
     <exclude domain="sharedpref" path="workspace_widget_stage_v1.xml" />
     <exclude domain="sharedpref" path="launcher_search.xml" />
     <exclude domain="sharedpref" path="workspace-glances.xml" />
+    <exclude domain="sharedpref" path="agenda.xml" />
+    <exclude domain="sharedpref" path="forecast.xml" />
+    <exclude domain="sharedpref" path="notification_choices.xml" />
 </full-backup-content>

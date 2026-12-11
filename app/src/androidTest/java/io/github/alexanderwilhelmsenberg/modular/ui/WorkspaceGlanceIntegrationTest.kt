@@ -1,6 +1,5 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
-import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -19,7 +18,6 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
 import java.util.regex.Pattern
-import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,14 +25,8 @@ import org.junit.Test
 class WorkspaceGlanceIntegrationTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
-    @Suppress("DEPRECATION")
-    @Test fun agendaRequiresPlacementAndOpensStandalonePermissionSetup() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val suffix = ".debug".takeIf { context.packageName.endsWith(".debug") }.orEmpty()
-        val calendarPackage = "io.github.alexanderwilhelmsenberg.modular.addon.calendar$suffix"
-        assumeTrue(runCatching {
-            context.packageManager.getPackageInfo(calendarPackage, PackageManager.GET_ACTIVITIES)
-        }.isSuccess)
+    @Test fun builtInWidgetsAreSearchableAndAgendaOpensCoreSetup() {
+        val core = InstrumentationRegistry.getInstrumentation().targetContext.packageName
         val providerId = "io.github.alexanderwilhelmsenberg.modular.calendar"
         val blockTag = "glance:$providerId"
         rule.waitUntil(15_000) {
@@ -50,6 +42,12 @@ class WorkspaceGlanceIntegrationTest {
         search.performTextInput("no such widget")
         rule.onNodeWithText("No matching widgets.").assertIsDisplayed()
         search.performTextClearance()
+        search.performTextInput("Now Playing")
+        rule.onNodeWithText("Add Now Playing").assertIsDisplayed()
+        search.performTextClearance()
+        search.performTextInput("Forecast")
+        rule.onNodeWithText("Add Weather").assertIsDisplayed()
+        search.performTextClearance()
         search.performTextInput("CALENDAR")
         rule.onNodeWithTag("glance-add:io.github.alexanderwilhelmsenberg.modular.weather").assertDoesNotExist()
         rule.onNodeWithTag(addTag).performClick()
@@ -59,9 +57,7 @@ class WorkspaceGlanceIntegrationTest {
 
         rule.onNodeWithText("Set up").performClick()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val providerVisible = device.wait(Until.hasObject(By.pkg(calendarPackage)), 10_000)
-        assertTrue("Calendar setup Activity did not open. Foreground: ${device.currentPackageName}", providerVisible)
-        val permissionAction = By.text(Pattern.compile("Allow calendar access", Pattern.CASE_INSENSITIVE))
+        val permissionAction = By.text(Pattern.compile("Allow calendar access", Pattern.CASE_INSENSITIVE)).pkg(core)
         assertTrue("Calendar setup did not expose the permission action",
             device.wait(Until.hasObject(permissionAction), 10_000))
         device.pressBack()

@@ -1,5 +1,6 @@
 package io.github.alexanderwilhelmsenberg.modular.organization
 
+import android.content.ComponentName
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -8,6 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupOrganizationRecords
 import io.github.alexanderwilhelmsenberg.modular.backup.BackupWriteGate
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
+import io.github.alexanderwilhelmsenberg.modular.security.ModuleIdentity
 import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettings
 import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettingsStore
 import io.github.alexanderwilhelmsenberg.modular.mostused.SavedSettings
@@ -156,6 +159,41 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
         if (failure is CancellationException) throw failure
         mutableError.value = "Could not migrate Most Used pins: ${failure.message ?: failure.javaClass.simpleName}"
         Result.failure(failure)
+    }
+
+    internal suspend fun migrateNotificationsPage(core: ModuleIdentity): Result<OrganizationSnapshot> = mutate { snapshot ->
+        val feature = BuiltInHomeFeature.NOTIFICATIONS
+        val current = feature.component(core.packageName).flattenToString()
+        val legacy = snapshot.modulePages.filter { page ->
+            val component = ComponentName.unflattenFromString(page.component) ?: return@filter false
+            feature.matchesLegacy(component, page.providerId, page.signerKey, core)
+        }
+        if (legacy.isEmpty()) return@mutate snapshot
+
+        val existing = snapshot.modulePages.firstOrNull { it.matchesInstalledProvider(current, feature.providerId, core.key) }
+        val first = legacy.first()
+        val placementId = existing?.placementId ?: if (first.placementId == first.component) current else first.placementId
+        if (existing == null && snapshot.modulePages.any { it.placementId == placementId && it !in legacy }) {
+            return@mutate snapshot
+        }
+        val legacyIds = legacy.mapTo(hashSetOf(), ModuleHomePage::placementId)
+        val order = snapshot.pageOrder.mapNotNull { page ->
+            if (page !is HomePageId.Module || page.placementId !in legacyIds) page
+            else if (existing == null && page.placementId == first.placementId) HomePageId.Module(placementId) else null
+        }
+        val action = snapshot.quickAction
+        snapshot.copy(
+            modulePages = snapshot.modulePages.mapNotNull { page ->
+                if (page !in legacy) page
+                else if (page == first && existing == null) page.copy(
+                    component = current, signerKey = core.key, placementId = placementId,
+                ) else null
+            },
+            pageOrder = order,
+            quickAction = if (action is QuickAction.Module && action.placementId in legacyIds) {
+                QuickAction.Module(placementId)
+            } else action,
+        )
     }
 
     suspend fun update(batch: OrganizationBatch): Result<OrganizationSnapshot> =

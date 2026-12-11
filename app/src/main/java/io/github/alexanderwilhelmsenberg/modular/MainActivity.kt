@@ -97,6 +97,7 @@ import io.github.alexanderwilhelmsenberg.modular.events.CoreEventBus
 import io.github.alexanderwilhelmsenberg.modular.events.CoreEventSources
 import io.github.alexanderwilhelmsenberg.modular.home.HomeRoleController
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.CapabilityId
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRegistry
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.security.ModuleAuthorizationContext
@@ -122,7 +123,6 @@ import io.github.alexanderwilhelmsenberg.modular.workspace.ListeningAppsProjecto
 import io.github.alexanderwilhelmsenberg.modular.widgets.WidgetProviderPicker
 import io.github.alexanderwilhelmsenberg.modular.widgets.rememberWorkspaceWidgetController
 import io.github.alexanderwilhelmsenberg.modular.widgets.WorkspaceWidgetTile
-import io.github.alexanderwilhelmsenberg.modular.updates.WIDGET_ADDON_DOWNLOADS_URL
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateController
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateRepository
@@ -478,6 +478,17 @@ class MainActivity : ComponentActivity() {
                     val glanceForeground = !settingsVisible && glanceLifecycle.isAtLeast(Lifecycle.State.RESUMED)
                     var glancePage by remember { mutableStateOf<String?>(null) }
                     val glanceProviders = remember(modules, identityRevision) { glances.providers(modules) }
+                    val builtInNotifications = BuiltInHomeFeature.NOTIFICATIONS.component(packageName)
+                    val externalModules = remember(modules) { modules.filter { it.component.packageName != packageName } }
+                    LaunchedEffect(organizationSnapshot.modulePages) {
+                        if (organizationSnapshot.modulePages.any {
+                            it.providerId == BuiltInHomeFeature.NOTIFICATIONS.providerId && it.component != builtInNotifications.flattenToString()
+                        }) {
+                            modulePageIdentityResolver.resolve(packageName).getOrNull()?.let {
+                                organization.store.migrateNotificationsPage(it)
+                            }
+                        }
+                    }
                     val glanceComponents = remember(glanceForeground, glancePage, glancePlacements, modules, identityRevision) {
                         glances.demandedComponents(glancePage.takeIf { glanceForeground }, modules)
                     }
@@ -488,9 +499,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val notificationClient = remember { LauncherNotificationsClient(this@MainActivity, capabilityRouter) }
                     val notificationRoute = availableRoutes.firstOrNull { route ->
-                        val providerPackage = route.component?.packageName
-                        route.capability == StandardCapabilities.NotificationPreview && providerPackage != null &&
-                            packageManager.checkSignatures(packageName, providerPackage) == PackageManager.SIGNATURE_MATCH
+                        route.capability == StandardCapabilities.NotificationPreview && route.component == builtInNotifications
                     }
                     val notificationProfile = remember {
                         getSystemService(android.os.UserManager::class.java)
@@ -575,12 +584,6 @@ class MainActivity : ComponentActivity() {
                                     modulePageIdentityResolver.resolve(module.component.packageName).getOrNull()
                                         ?.let { it.key + componentKey in searchGrants } == true
                             }.map { it.component }.toSet() else emptySet()
-                        val notificationComponents = modules.asSequence().filter { module ->
-                            module.enabled && StandardCapabilities.NotificationPreview.wireValue in
-                                module.descriptor?.providedCapabilities.orEmpty() &&
-                                packageManager.checkSignatures(packageName, module.component.packageName) ==
-                                PackageManager.SIGNATURE_MATCH
-                        }.map { it.component }.toSet()
                         moduleRegistry.setConnectionDemand(
                             if (settingsVisible) null else modules.filter { module ->
                                 (module.moduleId ?: moduleRegistry.managementStore.knownProviderId(module.component)) in providerIds
@@ -593,7 +596,7 @@ class MainActivity : ComponentActivity() {
                                                         .getOrNull()?.key,
                                                 )
                                         })
-                            }.map { it.component }.toSet() + searchComponents + glanceComponents + notificationComponents,
+                            }.map { it.component }.toSet() + searchComponents + glanceComponents + builtInNotifications,
                         )
                     }
 
@@ -672,7 +675,9 @@ class MainActivity : ComponentActivity() {
                                         onInteractionActiveChange = onInteractionActiveChange,
                                         onNavigate = onNavigate,
                                         onOpenModuleSettings = {
-                                            if (module != null) {
+                                            if (module?.component == builtInNotifications) {
+                                                openBuiltInSettings(BuiltInHomeFeature.NOTIFICATIONS)
+                                            } else if (module != null) {
                                                 selectedModuleComponent = module.component.flattenToString()
                                                 settingsVisible = true
                                             }
@@ -902,7 +907,11 @@ class MainActivity : ComponentActivity() {
                                     snapshot = organizationSnapshot,
                                     pageModules = modules,
                                     onOpenModuleSettings = { module ->
-                                        selectedModuleComponent = module.component.flattenToString()
+                                        if (module.component == builtInNotifications) {
+                                            openBuiltInSettings(BuiltInHomeFeature.NOTIFICATIONS)
+                                        } else {
+                                            selectedModuleComponent = module.component.flattenToString()
+                                        }
                                     },
                                     onUpdate = organization.runtime::update,
                                     onAddWidget = widgetController::addWidget,
@@ -929,6 +938,7 @@ class MainActivity : ComponentActivity() {
                             homeGridSettingsContent = {
                                 HomeGridSettingsUi(organizationSnapshot, organization.runtime::update)
                             },
+                            onOpenBuiltInSettings = ::openBuiltInSettings,
                             coreFeaturesContent = { openHomeSettings ->
                                 ListeningAppsSettings(
                                     snapshot = organizationSnapshot,
@@ -1070,7 +1080,7 @@ class MainActivity : ComponentActivity() {
                             },
                             homeRoleAvailable = homeRoleAvailable,
                             homeRoleHeld = homeRoleHeld,
-                            modules = modules,
+                            modules = externalModules,
                             appCatalog = appCatalog,
                             instances = instances,
                             contexts = contexts,
@@ -1098,7 +1108,6 @@ class MainActivity : ComponentActivity() {
                                 onAdd = { glances.add(page, it) },
                                 onRemove = glances::remove,
                                 onReorder = glances::reorder,
-                                onGetAddons = { openInBrowser(Uri.parse(WIDGET_ADDON_DOWNLOADS_URL)) },
                             )
                         },
                     )
@@ -1128,7 +1137,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (settingsVisible && selectedModuleComponent != null) {
-                        val selected = modules.firstOrNull {
+                        val selected = externalModules.firstOrNull {
                             it.component.flattenToString() == selectedModuleComponent
                         }
                         if (selected == null) {
@@ -1388,6 +1397,10 @@ class MainActivity : ComponentActivity() {
         selectedModuleComponent = component.flattenToString()
         settingsVisible = true
         return true
+    }
+
+    private fun openBuiltInSettings(feature: BuiltInHomeFeature) {
+        startActivity(feature.settingsIntent(packageName))
     }
 
     private fun openAddonSettings(module: ModuleRecord) {

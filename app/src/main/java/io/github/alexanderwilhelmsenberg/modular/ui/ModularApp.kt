@@ -64,6 +64,7 @@ import io.github.alexanderwilhelmsenberg.modular.composition.ActiveContextState
 import io.github.alexanderwilhelmsenberg.modular.composition.LauncherContext
 import io.github.alexanderwilhelmsenberg.modular.composition.ModuleInstance
 import io.github.alexanderwilhelmsenberg.modular.events.CoreEventBusDiagnostics
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleManagementEvent
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.CapabilityId
@@ -107,6 +108,7 @@ internal fun ModularApp(
     compositionContent: @Composable () -> Unit = {},
     appearanceContent: @Composable () -> Unit = {},
     themeStudioContent: @Composable (() -> Unit) -> Unit = {},
+    onOpenBuiltInSettings: ((BuiltInHomeFeature) -> Unit)? = null,
     coreFeaturesContent: @Composable (() -> Unit) -> Unit = {},
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
@@ -223,6 +225,13 @@ internal fun ModularApp(
                     item(key = "open-home") {
                         SettingsRow("Home", "Screens, widgets, and layout", SettingsIcon.HOME,
                             Modifier.testTag("settings-open-home"), onClick = { currentPage = SettingsPage.HOME })
+                    }
+                    if (onOpenBuiltInSettings != null) {
+                        items(BuiltInHomeFeature.entries, key = { "built-in:${it.name}" }) { feature ->
+                            SettingsRow(feature.title, feature.description, SettingsIcon.HOME,
+                                Modifier.testTag("settings-built-in:${feature.name}"),
+                                onClick = { onOpenBuiltInSettings(feature) })
+                        }
                     }
                     item(key = "core-features") {
                         Column(Modifier.fillMaxWidth()) {

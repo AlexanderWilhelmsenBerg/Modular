@@ -49,9 +49,7 @@ jobs:
           :module-web-ui:testDebugUnitTest
           :module-files-ui:testDebugUnitTest
           :addon-most-used:testDebugUnitTest
-          :addon-calendar:testDebugUnitTest
-          :addon-weather:testDebugUnitTest
-          :addon-notifications:testDebugUnitTest
+          :module-home-features:testDebugUnitTest
           --stacktrace
 
       - name: Lint
@@ -68,6 +66,7 @@ jobs:
           :module-web-ui:lintDebug
           :module-files-ui:lintDebug
           :addon-most-used:lintDebug
+          :module-home-features:lintDebug
           :addon-calendar:lintDebug
           :addon-weather:lintDebug
           :addon-notifications:lintDebug
@@ -137,6 +136,7 @@ jobs:
             test-community-module/build/reports/
             reference-sort-alphabetical/build/reports/
             addon-files/build/reports/
+            module-home-features/build/reports/
             addon-calendar/build/reports/
             addon-weather/build/reports/
             addon-notifications/build/reports/
@@ -193,7 +193,7 @@ jobs:
             -no-boot-anim
             -camera-back none
           script: |
-            gradle :addon-files:assembleDebug :addon-files:assembleRelease :addon-files:assembleDebugAndroidTest :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :test-launcher-app:assembleDebug :test-community-module:assembleDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :addon-calendar:assembleDebug :addon-weather:assembleDebug :addon-notifications:assembleDebug :addon-notifications:assembleDebugAndroidTest --stacktrace
+            gradle :addon-files:assembleDebug :addon-files:assembleRelease :addon-files:assembleDebugAndroidTest :reference-sort-alphabetical:assembleDebug :reference-sort-alphabetical:assembleRelease :addon-most-used:assembleDebug :addon-most-used:assembleRelease :test-launcher-app:assembleDebug :test-community-module:assembleDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :addon-calendar:assembleDebug :addon-weather:assembleDebug :addon-notifications:assembleDebug --stacktrace
             python3 scripts/verify-signed-apks.py --expected-certificates "$RUNNER_TEMP/modular-ci-certificates.json" --include-files
             python3 scripts/check-module-boundaries.py --core-apk app/build/outputs/apk/debug/app-debug.apk
             adb install -r addon-files/build/outputs/apk/debug/addon-files-debug.apk
@@ -205,14 +205,6 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am force-stop com.google.android.apps.nexuslauncher
-            adb install -r addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
-            adb install -r addon-notifications/build/outputs/apk/androidTest/debug/addon-notifications-debug-androidTest.apk
-            mkdir -p build/reports/device
-            adb shell am instrument -w io.github.alexanderwilhelmsenberg.modular.addon.notifications.debug.test/androidx.test.runner.AndroidJUnitRunner > build/reports/device/notifications.txt
-            cat build/reports/device/notifications.txt
-            grep -Eq '^OK \(1 test\)' build/reports/device/notifications.txt
-            adb uninstall io.github.alexanderwilhelmsenberg.modular.addon.notifications.debug.test
-            adb uninstall io.github.alexanderwilhelmsenberg.modular.addon.notifications.debug
             python3 scripts/capture-module-settings.py
             adb install -r addon-files/build/outputs/apk/androidTest/debug/addon-files-debug-androidTest.apk
             python3 scripts/run-files-device-tests.py || { result=$?; mkdir -p build/reports/device; adb logcat -d -b crash -v threadtime -t 4000 > build/reports/device/logcat-crash.txt 2>&1 || true; adb logcat -d -b main -v threadtime -t 3000 2>/dev/null | awk '/AndroidRuntime|FATAL EXCEPTION|Fatal signal|TestRunner|InstrumentationResultPrinter|io[.]github[.]alexanderwilhelmsenberg[.]modular/' > build/reports/device/logcat-relevant.txt || true; mkdir -p build/reports/device/saf-picker; adb pull /sdcard/Pictures/ModularFilesValidation/. build/reports/device/saf-picker/ || true; touch build/reports/device/files-tests-failed; }
@@ -237,13 +229,9 @@ jobs:
             grep -Eq '^OK \(3 tests\)' build/reports/device/launcher-search.txt
             adb uninstall io.github.alexanderwilhelmsenberg.modular.testsurface
 
-            adb install -r addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
-            adb install -r addon-weather/build/outputs/apk/debug/addon-weather-debug.apk
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > build/reports/device/glance.txt
             cat build/reports/device/glance.txt
             grep -Eq '^OK \(1 test\)' build/reports/device/glance.txt
-            adb uninstall io.github.alexanderwilhelmsenberg.modular.addon.calendar.debug
-            adb uninstall io.github.alexanderwilhelmsenberg.modular.addon.weather.debug
 
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

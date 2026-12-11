@@ -17,7 +17,7 @@
                 <action android:name="io.github.alexanderwilhelmsenberg.modular.action.MODULE" />
             </intent-filter>
             <meta-data android:name="io.github.alexanderwilhelmsenberg.modular.MODULE_DESCRIPTOR"
-                android:resource="@raw/module_descriptor" />
+                android:resource="@raw/calendar_module_descriptor" />
         </service>
     </application>
 </manifest>

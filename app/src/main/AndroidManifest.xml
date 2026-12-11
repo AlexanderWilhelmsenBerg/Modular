@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Optional smart-folder conditions and the user-opened area map editor. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -67,6 +70,56 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/theme_share_paths" />
         </provider>
+
+        <activity
+            android:name=".addon.calendar.CalendarActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".addon.weather.WeatherActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".addon.notifications.NotificationsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".addon.notifications.NotificationDetailActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".addon.notifications.MediaOpenActivity" android:exported="false" />
+        <service
+            android:name=".addon.notifications.ModularNotificationListener"
+            android:label="@string/app_name"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".addon.notifications.DigestJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service android:name=".addon.calendar.CalendarService" android:exported="false">
+            <meta-data android:name="io.github.alexanderwilhelmsenberg.modular.MODULE_DESCRIPTOR"
+                android:resource="@raw/calendar_module_descriptor" />
+            <intent-filter>
+                <action android:name="io.github.alexanderwilhelmsenberg.modular.action.MODULE" />
+            </intent-filter>
+        </service>
+        <service android:name=".addon.weather.WeatherService" android:exported="false">
+            <meta-data android:name="io.github.alexanderwilhelmsenberg.modular.MODULE_DESCRIPTOR"
+                android:resource="@raw/weather_module_descriptor" />
+            <intent-filter>
+                <action android:name="io.github.alexanderwilhelmsenberg.modular.action.MODULE" />
+            </intent-filter>
+        </service>
+        <service android:name=".addon.notifications.NotificationsModuleService" android:exported="false">
+            <meta-data android:name="io.github.alexanderwilhelmsenberg.modular.MODULE_DESCRIPTOR"
+                android:resource="@raw/notifications_module_descriptor" />
+            <intent-filter>
+                <action android:name="io.github.alexanderwilhelmsenberg.modular.action.MODULE" />
+            </intent-filter>
+        </service>
 
         <activity
             android:name=".MainActivity"

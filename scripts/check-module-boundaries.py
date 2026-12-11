@@ -11,10 +11,7 @@ def check(root: Path, apk: Path | None = None) -> list[str]:
                      "io.github.alexanderwilhelmsenberg.modular.addon.files",
                      "io.github.alexanderwilhelmsenberg.modular.webui",
                      "io.github.alexanderwilhelmsenberg.modular.addon.homeassistant",
-                     "io.github.alexanderwilhelmsenberg.modular.addon.proxmox",
-                     "io.github.alexanderwilhelmsenberg.modular.addon.calendar",
-                     "io.github.alexanderwilhelmsenberg.modular.addon.weather",
-                     "io.github.alexanderwilhelmsenberg.modular.addon.notifications")
+                     "io.github.alexanderwilhelmsenberg.modular.addon.proxmox")
     for module in ("app", "module-api", "module-sdk"):
         source = root / module / "src/main"
         for file in source.rglob("*"):
@@ -27,6 +24,8 @@ def check(root: Path, apk: Path | None = None) -> list[str]:
                                "addon-proxmox", "addon-calendar", "addon-weather", "addon-notifications"):
             if f'project(":{private_module}")' in gradle:
                 failures.append(f"{module} depends on private add-on module {private_module}")
+        if module != "app" and 'project(":module-home-features")' in gradle:
+            failures.append(f"{module} depends on the built-in feature library")
     host = (root / "app/src/main/java/io/github/alexanderwilhelmsenberg/modular/ui/ModuleWorkspacePage.kt").read_text()
     if any(name in host for name in ("WorkspacePageContract", "validateFilesPage", "FilesPage(")):
         failures.append("Core workspace host interprets feature-specific page data")

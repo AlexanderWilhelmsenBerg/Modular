@@ -34,3 +34,5 @@ include(":test-launcher-app")
 include(":test-community-module")
 
 include(":addon-calendar", ":addon-weather")
+
+include(":module-home-features")

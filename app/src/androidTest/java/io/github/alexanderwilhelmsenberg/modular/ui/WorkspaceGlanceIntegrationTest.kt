@@ -77,22 +77,23 @@ class WorkspaceGlanceIntegrationTest {
         rule.onNodeWithTag(blockTag).assertDoesNotExist()
     }
 
-    @Test fun notificationsSettingsAndInboxAreBuiltIn() {
+    @Test fun notificationSetupOpensInCore() {
+        val core = rule.activity.packageName
+        openProductivitySettings()
+        rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        assertTrue(device.wait(Until.hasObject(By.text("Allow notification access").pkg(core)), 10_000))
+        device.waitForIdle()
+        device.pressBack()
+    }
+
+    @Test fun inboxCanBeAddedAndSwipedTo() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val core = rule.activity.packageName
         val store = OrganizationStore(rule.activity)
         val component = BuiltInHomeFeature.NOTIFICATIONS.componentKey(core)
-        rule.waitUntil(15_000) { rule.onAllNodesWithTag("home-settings").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("home-settings").performClick()
-        rule.onNodeWithTag("settings-open-productivity").performClick()
-        rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
-        assertTrue(device.wait(Until.hasObject(By.text("Allow notification access").pkg(core)), 10_000))
-        device.pressBack()
-        rule.waitUntil(15_000) {
-            runCatching { rule.onAllNodesWithTag("settings-open-home").fetchSemanticsNodes().isNotEmpty() }
-                .getOrDefault(false)
-        }
-        rule.onNodeWithTag("settings-open-home").performScrollTo().performClick()
+        openProductivitySettings()
+        rule.onNodeWithTag("settings-open-home").performClick()
 
         try {
             rule.onNodeWithTag("workspace-add-module:$component").performScrollTo().performClick()
@@ -105,9 +106,11 @@ class WorkspaceGlanceIntegrationTest {
             val width = device.displayWidth
             val y = device.displayHeight / 2
             assertTrue(device.swipe(width * 4 / 5, y, width / 5, y, 32))
-            assertTrue(device.wait(Until.hasObject(By.text("Inbox").pkg(core)), 10_000))
+            assertTrue("Swiping from Home did not show the built-in Inbox",
+                device.wait(Until.hasObject(By.text("Inbox").pkg(core)), 10_000))
             assertTrue(device.swipe(width / 5, y, width * 4 / 5, y, 32))
-            assertTrue(device.wait(Until.gone(By.text("Inbox").pkg(core)), 10_000))
+            assertTrue("Swiping from the built-in Inbox did not return to Home",
+                device.wait(Until.gone(By.text("Inbox").pkg(core)), 10_000))
         } finally {
             runBlocking {
                 if (store.currentSnapshot().modulePages.any { it.placementId == component }) {
@@ -115,6 +118,12 @@ class WorkspaceGlanceIntegrationTest {
                 }
             }
         }
+    }
+
+    private fun openProductivitySettings() {
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("home-settings").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("home-settings").performClick()
+        rule.onNodeWithTag("settings-open-productivity").performClick()
     }
 
     private fun openPicker() {

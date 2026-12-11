@@ -1,4 +1,4 @@
-name: Publish Core built-in Home features preview
+name: Publish the Home layout preview
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
             jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Signed APKs" and any(.jobs[]; .name == "signed-apks" and .conclusion == "success")'
           gh run watch "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
           gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch |
-            jq -e '.conclusion == "success" and .headBranch == "ci/check-built-in-home-features"'
+            jq -e '.conclusion == "success" and .headBranch == "ci/check-home-rail-and-padding"'
       - uses: actions/download-artifact@v4
         with:
           name: modular-signed-apks
@@ -46,7 +46,7 @@ jobs:
           for variant in debug release; do
             cp -- "$(find signed-core -type f -name "app-$variant.apk")" "assets/app-$variant.apk"
           done
-          tag=modular-built-in-home-preview-0.1.10
+          tag=modular-home-layout-preview-0.1.11
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" | jq -e --arg sha "$SOURCE_SHA" '.object.sha == $sha'
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft | jq -e '.isDraft'
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" assets/app-debug.apk assets/app-release.apk

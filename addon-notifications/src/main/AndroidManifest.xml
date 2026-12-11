@@ -27,7 +27,7 @@
         <activity android:name=".MediaOpenActivity" android:exported="false" />
         <service android:name=".NotificationsModuleService" android:exported="true">
             <meta-data android:name="io.github.alexanderwilhelmsenberg.modular.MODULE_DESCRIPTOR"
-                android:resource="@raw/module_descriptor" />
+                android:resource="@raw/notifications_module_descriptor" />
             <intent-filter>
                 <action android:name="io.github.alexanderwilhelmsenberg.modular.action.MODULE" />
             </intent-filter>

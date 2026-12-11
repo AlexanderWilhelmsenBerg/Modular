@@ -11,6 +11,7 @@ import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Snapshot
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.StandardCapabilities
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.capabilities.IWorkspaceGlanceCapability
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import io.github.alexanderwilhelmsenberg.modular.modules.ModuleRecord
 import io.github.alexanderwilhelmsenberg.modular.security.AndroidModuleIdentityResolver
 import io.github.alexanderwilhelmsenberg.modular.ui.SurfaceBinderCalls
@@ -38,9 +39,27 @@ internal class WorkspaceGlances(
     private val router: CapabilityRouter,
 ) {
     private val preferences = context.getSharedPreferences("workspace-glances", Context.MODE_PRIVATE)
+    private val corePackage = context.packageName
     private val identity = AndroidModuleIdentityResolver(context)
+    private val coreIdentity = identity.resolve(corePackage).getOrNull()
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val mutablePlacements = MutableStateFlow(readPlacements())
+
+    init {
+        coreIdentity?.let { core ->
+            val migrated = mutablePlacements.value.map { placement ->
+                val source = placement.provider
+                val feature = BuiltInHomeFeature.entries.firstOrNull {
+                    it.matchesLegacy(source.component.flattenToString(), source.providerId, source.signerKey, core)
+                } ?: return@map placement
+                placement.copy(provider = source.copy(
+                    component = feature.component(corePackage), signerKey = core.key, label = feature.widgetName,
+                ))
+            }.distinctBy { it.page to it.provider.component }
+            if (migrated != mutablePlacements.value) save(migrated)
+        }
+    }
+
     val placements = mutablePlacements.asStateFlow()
 
     fun providers(records: List<ModuleRecord>): List<GlanceProvider> = records.mapNotNull(::provider)
@@ -146,7 +165,8 @@ internal class WorkspaceGlances(
         val descriptor = record.descriptor ?: return null
         if (!record.enabled || StandardCapabilities.WorkspaceGlance.wireValue !in descriptor.providedCapabilities) return null
         val signer = identity.resolve(record.component.packageName).getOrNull()?.key ?: return null
-        return GlanceProvider(record.component, descriptor.moduleId, signer, descriptor.displayName)
+        val builtIn = BuiltInHomeFeature.forComponent(record.component, corePackage)
+        return GlanceProvider(record.component, descriptor.moduleId, signer, builtIn?.widgetName ?: descriptor.displayName)
     }
 
     private fun GlanceProvider.matches(other: GlanceProvider) =

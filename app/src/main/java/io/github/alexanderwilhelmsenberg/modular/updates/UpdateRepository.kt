@@ -1,5 +1,6 @@
 package io.github.alexanderwilhelmsenberg.modular.updates
 
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -25,6 +26,7 @@ internal class UpdateRepository(private val context: Context) {
     @Suppress("DEPRECATION")
     suspend fun installed(): List<InstalledUpdateProduct> = withContext(Dispatchers.IO) {
         UpdateProduct.entries.mapNotNull { product ->
+            if (BuiltInHomeFeature.isLegacyPackage(product.packageName(channel))) return@mapNotNull null
             val info = try {
                 manager.getPackageInfo(product.packageName(channel), PackageManager.GET_SIGNING_CERTIFICATES)
             } catch (_: PackageManager.NameNotFoundException) {

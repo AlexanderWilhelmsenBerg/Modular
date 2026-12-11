@@ -40,7 +40,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Discovers external Modular module services and negotiates their root session.
+ * Discovers Modular module services and negotiates their root session.
  *
  * Protocol v1 remains a metadata-only discovery contract.
  * Protocol v2 receives a per-module, revocable Core host Binder.
@@ -84,7 +84,9 @@ class ModuleRegistry(
             .mapNotNull { resolveInfo ->
                 val serviceInfo = resolveInfo.serviceInfo ?: return@mapNotNull null
                 val component = ComponentName(serviceInfo.packageName, serviceInfo.name)
-                val discovery = ModuleDescriptorDiscovery.inspect(packageManager, serviceInfo)
+                if (BuiltInHomeFeature.isLegacyPackage(component.packageName)) return@mapNotNull null
+                val builtIn = BuiltInHomeFeature.forComponent(component, appContext.packageName)
+                val discovery = ModuleDescriptorDiscovery.inspect(packageManager, serviceInfo, allowPrivate = builtIn != null)
                 ModuleRecord(
                     component = component,
                     descriptor = discovery.descriptor,

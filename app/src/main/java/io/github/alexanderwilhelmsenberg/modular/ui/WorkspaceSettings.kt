@@ -207,7 +207,9 @@ fun WorkspaceSettingsUi(
                             val modulePage = snapshot.modulePages.firstOrNull { it.placementId == page.placementId }
                             if (modulePage != null) WorkspaceScreenRow(
                                 modulePage.name,
-                                if (modulePage.enabled) "Module screen" else "Module screen · off",
+                                if (modulePage.component.substringBefore('/') == context.packageName) {
+                                    if (modulePage.enabled) "Built-in screen" else "Built-in screen · off"
+                                } else if (modulePage.enabled) "Module screen" else "Module screen · off",
                                 !busy, modulePage.enabled,
                                 onToggle = { save(OrganizationEdit.SetModulePageEnabled(page.placementId, it)) },
                                 onDelete = { save(OrganizationEdit.RemoveModulePage(page.placementId)) },

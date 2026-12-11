@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.alexanderwilhelmsenberg.modular"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.1.9"
+        versionCode = 11
+        versionName = "0.1.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -75,6 +75,7 @@ android {
 
 dependencies {
     implementation(project(":module-api"))
+    implementation(project(":module-home-features"))
 
     implementation("androidx.core:core-ktx:1.19.0")
     implementation("androidx.activity:activity-compose:1.13.0")

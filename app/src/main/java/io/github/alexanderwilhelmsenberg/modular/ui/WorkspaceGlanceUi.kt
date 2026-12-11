@@ -39,6 +39,7 @@ import io.github.alexanderwilhelmsenberg.modular.capabilities.GlancePlacement
 import io.github.alexanderwilhelmsenberg.modular.capabilities.GlanceProvider
 import io.github.alexanderwilhelmsenberg.modular.capabilities.WorkspaceGlances
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Icon
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.Snapshot
 import io.github.alexanderwilhelmsenberg.modular.moduleapi.GlanceContract.State
@@ -186,24 +187,17 @@ internal class WidgetPickerGlances(
     val onAdd: (GlanceProvider) -> Unit,
     val onRemove: (GlancePlacement) -> Unit,
     val onReorder: (GlancePlacement, Int) -> Unit,
-    val onGetAddons: () -> Unit,
 )
 
-private val homeWidgetNames = mapOf(
-    "io.github.alexanderwilhelmsenberg.modular.calendar" to "Agenda Calendar",
-    "io.github.alexanderwilhelmsenberg.modular.weather" to "Weather Forecast",
-    "modular.addon.notifications" to "Notifications & Media Now Playing",
-)
+private val homeWidgetKeywords = BuiltInHomeFeature.entries.associate { it.providerId to it.widgetKeywords }
 
 internal fun LazyListScope.workspaceGlanceChoices(glances: WidgetPickerGlances, query: String): Boolean {
     val selected = glances.placements.map { it.provider.component }.toSet()
     fun matches(provider: GlanceProvider): Boolean = searchText(
-        "${provider.label} ${provider.component.packageName} ${homeWidgetNames[provider.providerId].orEmpty()}"
+        "${provider.label} ${provider.component.packageName} ${homeWidgetKeywords[provider.providerId].orEmpty()}"
     ).contains(query)
     val placements = glances.placements.filter { matches(it.provider) }
     val available = glances.providers.filter { it.component !in selected && matches(it) }
-    val discoveredIds = glances.providers.mapTo(mutableSetOf(), GlanceProvider::providerId)
-    val showInstall = homeWidgetNames.any { (id, names) -> id !in discoveredIds && searchText(names).contains(query) }
 
     if (placements.isNotEmpty()) {
         item(key = "glance-placed-heading") {
@@ -220,7 +214,7 @@ internal fun LazyListScope.workspaceGlanceChoices(glances: WidgetPickerGlances, 
             }
         }
     }
-    if (available.isNotEmpty() || showInstall) {
+    if (available.isNotEmpty()) {
         item(key = "glance-available-heading") {
             Text("Modular widgets", style = MaterialTheme.typography.titleSmall)
         }
@@ -230,11 +224,6 @@ internal fun LazyListScope.workspaceGlanceChoices(glances: WidgetPickerGlances, 
                 Text("Add ${provider.label}")
             }
         }
-        if (showInstall) {
-            item(key = "get-widget-addons") {
-                TextButton(onClick = glances.onGetAddons) { Text("Get widget add-ons") }
-            }
-        }
     }
-    return placements.isNotEmpty() || available.isNotEmpty() || showInstall
+    return placements.isNotEmpty() || available.isNotEmpty()
 }

@@ -13,7 +13,7 @@ import java.nio.charset.CodingErrorAction
 
 /** Reads the descriptor packaged with the discovered service. It conveys display data only. */
 internal object ModuleDescriptorDiscovery {
-    fun inspect(packageManager: PackageManager, service: ServiceInfo): Discovery {
+    fun inspect(packageManager: PackageManager, service: ServiceInfo, allowPrivate: Boolean = false): Discovery {
         val metadata = service.metaData
         if (metadata?.containsKey(ModuleContract.MODULE_DESCRIPTOR_METADATA_KEY) != true) {
             return Discovery(null, null, null)
@@ -39,10 +39,10 @@ internal object ModuleDescriptorDiscovery {
             }
             val descriptor = ModuleDescriptorCodec.parse(raw)
             descriptor.managementActivity?.let { activity ->
-                validateManagementActivity(packageManager, service, activity)
+                validateManagementActivity(packageManager, service, activity, allowPrivate)
             }
             descriptor.workspaceActivity?.let { activity ->
-                validateManagementActivity(packageManager, service, activity)
+                validateManagementActivity(packageManager, service, activity, allowPrivate)
             }
             Discovery(descriptor, null, sha256(raw))
         } catch (error: Exception) {
@@ -57,6 +57,7 @@ internal object ModuleDescriptorDiscovery {
         packageManager: PackageManager,
         service: ServiceInfo,
         declaration: String,
+        allowPrivate: Boolean = false,
     ): ComponentName {
         val packageName = service.packageName
         val className = if (declaration.startsWith('.')) {
@@ -93,8 +94,8 @@ internal object ModuleDescriptorDiscovery {
         require(activity.packageName == packageName && activity.name == className) {
             "Management Activity does not resolve to the declared provider component"
         }
-        require(activity.exported && activity.enabled && activity.applicationInfo.enabled) {
-            "Management Activity must be exported and enabled"
+        require((allowPrivate || activity.exported) && activity.enabled && activity.applicationInfo.enabled) {
+            "Management Activity must be enabled and available to Core"
         }
         return component
     }

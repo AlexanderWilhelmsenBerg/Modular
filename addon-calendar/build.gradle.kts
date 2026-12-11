@@ -55,6 +55,6 @@ android {
 }
 
 dependencies {
-    implementation(project(":module-sdk"))
+    implementation(project(":module-home-features"))
     testImplementation("junit:junit:4.13.2")
 }

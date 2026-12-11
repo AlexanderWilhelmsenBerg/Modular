@@ -20,6 +20,7 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE_SHA: ${{ inputs.source_sha }}
@@ -30,6 +31,7 @@ jobs:
         run: |
           gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs,workflowName |
             jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Signed APKs" and any(.jobs[]; .name == "signed-apks" and .conclusion == "success")'
+          gh run watch "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
           gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch |
             jq -e '.conclusion == "success" and .headBranch == "ci/check-built-in-home-features"'
       - uses: actions/download-artifact@v4

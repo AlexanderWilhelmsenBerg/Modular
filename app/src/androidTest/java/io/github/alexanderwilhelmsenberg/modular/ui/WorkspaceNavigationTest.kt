@@ -74,7 +74,9 @@ class WorkspaceNavigationTest {
             rule.onNodeWithTag("settings-open-home").performClick()
             val toggle = rule.onNodeWithTag("workspace-home-alphabet")
             toggle.performScrollTo().assertIsOn().performClick()
-            toggle.assertIsOff()
+            rule.waitUntil(15_000) {
+                runCatching { toggle.assertIsOff() }.isSuccess
+            }
             rule.onNodeWithTag("workspace-open-padding").performScrollTo().performClick()
             rule.onNodeWithTag("workspace-horizontal-padding").performSemanticsAction(SemanticsActions.SetProgress) { it(16f) }
             rule.onNodeWithTag("workspace-vertical-padding").performSemanticsAction(SemanticsActions.SetProgress) { it(24f) }

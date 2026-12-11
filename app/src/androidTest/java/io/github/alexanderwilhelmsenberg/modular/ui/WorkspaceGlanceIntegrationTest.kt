@@ -49,10 +49,10 @@ class WorkspaceGlanceIntegrationTest {
         rule.onNodeWithText("No matching widgets.").assertIsDisplayed()
         search.performTextClearance()
         search.performTextInput("Now Playing")
-        rule.onNodeWithText("Add Now Playing").assertIsDisplayed()
+        rule.onNodeWithTag("glance-add:${BuiltInHomeFeature.NOTIFICATIONS.providerId}").assertIsDisplayed()
         search.performTextClearance()
         search.performTextInput("Forecast")
-        rule.onNodeWithText("Add Weather").assertIsDisplayed()
+        rule.onNodeWithTag("glance-add:${BuiltInHomeFeature.WEATHER.providerId}").assertIsDisplayed()
         search.performTextClearance()
         search.performTextInput("CALENDAR")
         rule.onNodeWithTag("glance-add:io.github.alexanderwilhelmsenberg.modular.weather").assertDoesNotExist()
@@ -88,6 +88,10 @@ class WorkspaceGlanceIntegrationTest {
         rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
         assertTrue(device.wait(Until.hasObject(By.text("Allow notification access").pkg(core)), 10_000))
         device.pressBack()
+        rule.waitUntil(15_000) {
+            runCatching { rule.onAllNodesWithTag("settings-open-home").fetchSemanticsNodes().isNotEmpty() }
+                .getOrDefault(false)
+        }
         rule.onNodeWithTag("settings-open-home").performScrollTo().performClick()
 
         try {

@@ -111,7 +111,7 @@ class WorkspaceGlanceIntegrationTest {
             assertTrue("Swiping from Home did not show the built-in Inbox",
                 device.wait(Until.hasObject(By.text("Inbox").pkg(core)), 10_000))
             pages.performTouchInput { swipeRight() }
-            rule.onNodeWithTag("launcher-page:home").assertIsDisplayed()
+            rule.onNodeWithTag("workspace-home").assertIsDisplayed()
         } finally {
             runBlocking {
                 if (store.currentSnapshot().modulePages.any { it.placementId == component }) {

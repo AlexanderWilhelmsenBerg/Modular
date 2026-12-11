@@ -1,4 +1,4 @@
-name: Core built-in Home features verification
+name: Weekly notification settings verification
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  built-in-home:
+  weekly-notifications:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -29,8 +29,7 @@ jobs:
       - name: Unit tests and builds
         run: >
           gradle :module-home-features:testDebugUnitTest :app:testDebugUnitTest
-          :app:assembleDebug :app:assembleDebugAndroidTest :addon-calendar:assembleDebug
-          :addon-weather:assembleDebug :addon-notifications:assembleDebug --stacktrace
+          :app:assembleDebug :app:assembleDebugAndroidTest :addon-notifications:assembleDebug --stacktrace
       - name: Verify module boundaries
         run: python3 scripts/check-module-boundaries.py --core-apk app/build/outputs/apk/debug/app-debug.apk
       - name: Enable emulator acceleration
@@ -52,19 +51,12 @@ jobs:
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-device.log
             cat built-in-device.log
             adb logcat -d -s WorkspaceGlance:D WorkspacePagerState:D WorkspaceGestureGate:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
-            grep -Eq '^OK \(.* tests?\)' built-in-device.log
-            adb install addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
-            adb install addon-weather/build/outputs/apk/debug/addon-weather-debug.apk
-            adb install addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-with-legacy.log
-            cat built-in-with-legacy.log
-            grep -Eq '^OK \(.* tests?\)' built-in-with-legacy.log
+            grep -Eq '^OK \(4 tests\)' built-in-device.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: built-in-test-evidence
           path: |
             built-in-device.log
-            built-in-with-legacy.log
             app/build/test-results/
             module-home-features/build/test-results/

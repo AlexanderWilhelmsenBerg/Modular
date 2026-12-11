@@ -63,8 +63,7 @@ internal class MediaGlance(
     @Synchronized
     override fun perform(actionId: String): PendingIntent? {
         if (actionId == "setup") {
-            return glanceActivityIntent(context, 2, Intent(context, NotificationsActivity::class.java)
-                .putExtra(NotificationsActivity.EXTRA_SETUP, true))
+            return glanceActivityIntent(context, 2, notificationSettingsIntent(context))
         }
         val controller = checkNotNull(eligibleController(context)) { "Media session changed" }
         val current = checkNotNull(session) { "Media session changed" }

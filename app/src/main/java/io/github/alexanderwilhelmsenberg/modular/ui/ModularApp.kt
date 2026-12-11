@@ -60,6 +60,7 @@ import io.github.alexanderwilhelmsenberg.modular.BuildConfig
 import io.github.alexanderwilhelmsenberg.modular.R
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceTheme
 import io.github.alexanderwilhelmsenberg.modular.apps.AppCatalog
+import io.github.alexanderwilhelmsenberg.modular.apps.LaunchableApp
 import io.github.alexanderwilhelmsenberg.modular.composition.ActiveContextState
 import io.github.alexanderwilhelmsenberg.modular.composition.LauncherContext
 import io.github.alexanderwilhelmsenberg.modular.composition.ModuleInstance
@@ -72,7 +73,7 @@ import io.github.alexanderwilhelmsenberg.modular.security.ModuleSecurityStatus
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateProduct
 import io.github.alexanderwilhelmsenberg.modular.updates.UpdateState
 
-enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, THEME_STUDIO, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION }
+enum class SettingsPage { ROOT, PRODUCTIVITY, HOME, HOME_GRID, APPEARANCE, THEME_STUDIO, ADDONS, UPDATES, ADVANCED, BACKUP, SEARCH, QUICK_ACTION, NOTIFICATIONS, NOTIFICATION_QUIET_HOURS }
 
 @Composable
 internal fun ModularApp(
@@ -109,6 +110,7 @@ internal fun ModularApp(
     appearanceContent: @Composable () -> Unit = {},
     themeStudioContent: @Composable (() -> Unit) -> Unit = {},
     onOpenBuiltInSettings: ((BuiltInHomeFeature) -> Unit)? = null,
+    notificationApps: List<LaunchableApp> = emptyList(),
     coreFeaturesContent: @Composable (() -> Unit) -> Unit = {},
     homeSettingsContent: @Composable (() -> Unit) -> Unit = {},
     homeGridSettingsContent: @Composable () -> Unit = {},
@@ -129,7 +131,8 @@ internal fun ModularApp(
         currentPage = when (currentPage) {
             SettingsPage.ROOT -> { onBack(); SettingsPage.ROOT }
             SettingsPage.HOME_GRID, SettingsPage.QUICK_ACTION -> SettingsPage.HOME
-            SettingsPage.HOME -> SettingsPage.PRODUCTIVITY
+            SettingsPage.HOME, SettingsPage.NOTIFICATIONS -> SettingsPage.PRODUCTIVITY
+            SettingsPage.NOTIFICATION_QUIET_HOURS -> SettingsPage.NOTIFICATIONS
             SettingsPage.THEME_STUDIO -> SettingsPage.APPEARANCE
             SettingsPage.BACKUP -> if (onBackupBack()) SettingsPage.BACKUP else SettingsPage.ADVANCED
             else -> SettingsPage.ROOT
@@ -228,15 +231,34 @@ internal fun ModularApp(
                     }
                     if (onOpenBuiltInSettings != null) {
                         items(BuiltInHomeFeature.entries, key = { "built-in:${it.name}" }) { feature ->
-                            SettingsRow(feature.title, feature.description, SettingsIcon.HOME,
+                            val icon = if (feature == BuiltInHomeFeature.NOTIFICATIONS) SettingsIcon.NOTIFICATIONS else SettingsIcon.HOME
+                            SettingsRow(feature.title, feature.description, icon,
                                 Modifier.testTag("settings-built-in:${feature.name}"),
-                                onClick = { onOpenBuiltInSettings(feature) })
+                                onClick = {
+                                    if (feature == BuiltInHomeFeature.NOTIFICATIONS) {
+                                        currentPage = SettingsPage.NOTIFICATIONS
+                                    } else {
+                                        onOpenBuiltInSettings(feature)
+                                    }
+                                })
                         }
                     }
                     item(key = "core-features") {
                         Column(Modifier.fillMaxWidth()) {
                             coreFeaturesContent { currentPage = SettingsPage.HOME }
                         }
+                    }
+                }
+                SettingsPage.NOTIFICATIONS -> {
+                    item(key = "notification-settings") {
+                        Column(Modifier.fillMaxWidth()) {
+                            NotificationSettings(notificationApps) { currentPage = SettingsPage.NOTIFICATION_QUIET_HOURS }
+                        }
+                    }
+                }
+                SettingsPage.NOTIFICATION_QUIET_HOURS -> {
+                    item(key = "notification-quiet-hours-settings") {
+                        Column(Modifier.fillMaxWidth()) { NotificationQuietHoursSettings() }
                     }
                 }
                 SettingsPage.HOME -> {
@@ -394,6 +416,8 @@ private val SettingsPage.title: String
         SettingsPage.BACKUP -> "Backup & restore"
         SettingsPage.SEARCH -> "Search"
         SettingsPage.QUICK_ACTION -> "Quick action"
+        SettingsPage.NOTIFICATIONS -> "Notifications & Media"
+        SettingsPage.NOTIFICATION_QUIET_HOURS -> "Quiet hours"
     }
 
 @Composable

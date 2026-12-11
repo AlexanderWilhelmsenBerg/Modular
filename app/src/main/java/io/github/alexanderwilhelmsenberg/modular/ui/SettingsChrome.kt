@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 
 internal enum class SettingsIcon {
     PRODUCTIVITY, APPEARANCE, ADDONS, ADVANCED, STAR, CATEGORIES, FOLDER,
-    SORT, WALLPAPER, APPS, HIDDEN, INFO, HOME, DIAGNOSTICS, UPDATES,
+    SORT, WALLPAPER, APPS, HIDDEN, INFO, HOME, DIAGNOSTICS, UPDATES, NOTIFICATIONS, CLOCK, MEDIA,
 }
 
 /** Flat, full-width settings row. The icon starts at 24dp and the text at 76dp. */
@@ -182,6 +182,16 @@ internal fun SettingsGlyph(
                 2f to 11f, 12f to 3f, 22f to 11f, 20f to 11f,
                 20f to 21f, 4f to 21f, 4f to 11f,
             )
+            SettingsIcon.NOTIFICATIONS -> {
+                path(4f to 17f, 6f to 14f, 6f to 9f, 7f to 6f, 9f to 4f, 12f to 3.5f,
+                    15f to 4f, 17f to 6f, 18f to 9f, 18f to 14f, 20f to 17f, 4f to 17f)
+                path(10f to 20f, 12f to 21f, 14f to 20f)
+            }
+            SettingsIcon.CLOCK -> {
+                circle(12f, 12f, 9f)
+                path(12f to 6f, 12f to 12f, 16f to 14f)
+            }
+            SettingsIcon.MEDIA -> path(8f to 4f, 20f to 12f, 8f to 20f, 8f to 4f)
             SettingsIcon.DIAGNOSTICS -> {
                 path(2f to 12f, 7f to 12f, 10f to 5f, 14f to 19f, 17f to 12f, 22f to 12f)
             }

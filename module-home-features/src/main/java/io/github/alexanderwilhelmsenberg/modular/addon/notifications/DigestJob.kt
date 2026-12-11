@@ -22,7 +22,7 @@ class DigestJob : JobService() {
         val now = LocalDateTime.now()
         val today = now.toLocalDate().toString()
         val digest = prefs.digest
-        if (!digest.enabled || digest.isQuiet(now.toLocalTime()) || prefs.lastDigest == today ||
+        if (!digest.enabled || digest.isQuiet(now) || prefs.lastDigest == today ||
             !NotificationAccess.available(this)) return false
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false

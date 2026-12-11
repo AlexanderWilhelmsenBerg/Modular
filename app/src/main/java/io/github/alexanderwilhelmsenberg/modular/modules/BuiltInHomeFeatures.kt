@@ -36,9 +36,7 @@ internal enum class BuiltInHomeFeature(
 
     fun componentKey(corePackage: String) = "$corePackage/${service.name}"
 
-    fun settingsIntent(corePackage: String): Intent = Intent().setClassName(corePackage, settings.name).apply {
-        if (this@BuiltInHomeFeature == NOTIFICATIONS) putExtra(NotificationsActivity.EXTRA_SETUP, true)
-    }
+    fun settingsIntent(corePackage: String): Intent = Intent().setClassName(corePackage, settings.name)
 
     private fun legacyPackage(corePackage: String): String =
         "io.github.alexanderwilhelmsenberg.modular.addon.$legacySuffix" +

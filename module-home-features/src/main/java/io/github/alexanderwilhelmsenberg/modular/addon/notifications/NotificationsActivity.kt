@@ -22,6 +22,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import io.github.alexanderwilhelmsenberg.modular.modulesdk.TrustedCorePolicy
 import io.github.alexanderwilhelmsenberg.modular.modulesdk.WorkspaceSurfaceScope
 import java.text.DateFormat
 import java.util.Date
@@ -30,6 +31,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+const val ACTION_NOTIFICATION_SETTINGS = "io.github.alexanderwilhelmsenberg.modular.action.NOTIFICATION_SETTINGS"
+
+internal fun Context.isCoreNotificationHost(): Boolean =
+    packageName == TrustedCorePolicy.CORE_RELEASE_PACKAGE || packageName == TrustedCorePolicy.CORE_DEBUG_PACKAGE
+
+internal fun notificationSettingsIntent(context: Context): Intent =
+    if (context.isCoreNotificationHost()) {
+        Intent(ACTION_NOTIFICATION_SETTINGS).setClassName(
+            context.packageName, "${TrustedCorePolicy.CORE_RELEASE_PACKAGE}.MainActivity",
+        )
+    } else {
+        Intent(context, NotificationsActivity::class.java).putExtra(NotificationsActivity.EXTRA_SETUP, true)
+    }
 
 class NotificationsActivity : Activity() {
     private var setup = false
@@ -49,6 +64,15 @@ class NotificationsActivity : Activity() {
 
     private fun render() {
         if (isFinishing) return
+        if (isCoreNotificationHost()) {
+            if (setup) {
+                startActivity(notificationSettingsIntent(this))
+                finish()
+            } else {
+                setContentView(NotificationInboxView(this) { startActivity(notificationSettingsIntent(this)) })
+            }
+            return
+        }
         if (!setup) {
             setContentView(NotificationInboxView(this) { setup = true; render() })
             return
@@ -81,16 +105,16 @@ class NotificationsActivity : Activity() {
             render()
         }
         fun chooseHour(start: Boolean) {
-            val digest = prefs.digest
-            val minute = if (start) digest.quietStartMinute else digest.quietEndMinute
+            val hours = prefs.digest.defaultQuietHours
+            val minute = if (start) hours.startMinute else hours.endMinute
             TimePickerDialog(this, { _, hour, minuteOfHour ->
                 val selection = hour * 60 + minuteOfHour
-                prefs.setDigest(if (start) digest.copy(quietStartMinute = selection) else digest.copy(quietEndMinute = selection))
+                prefs.setDailyQuietHours(if (start) hours.copy(startMinute = selection) else hours.copy(endMinute = selection))
                 render()
             }, minute / 60, minute % 60, true).show()
         }
-        body.button("Quiet hours start · ${formatTime(prefs.digest.quietStartMinute)}") { chooseHour(true) }
-        body.button("Quiet hours end · ${formatTime(prefs.digest.quietEndMinute)}") { chooseHour(false) }
+        body.button("Quiet hours start · ${formatTime(prefs.digest.defaultQuietHours.startMinute)}") { chooseHour(true) }
+        body.button("Quiet hours end · ${formatTime(prefs.digest.defaultQuietHours.endMinute)}") { chooseHour(false) }
         body.heading("Allowed apps")
         body.text("Choose the apps that appear in previews, the inbox, the digest and Now Playing.")
         val appChoices = notificationColumn(0)
@@ -131,8 +155,7 @@ class NotificationsActivity : Activity() {
 
     private fun setDigestEnabled(enabled: Boolean) {
         val prefs = NotificationPreferences(this)
-        prefs.setDigest(prefs.digest.copy(enabled = enabled))
-        DigestJob.schedule(this)
+        prefs.setDigestEnabled(enabled)
     }
 
     companion object {
@@ -175,8 +198,7 @@ internal class NotificationInboxView(
         val available = NotificationAccess.available(context)
         body.button("Settings") {
             if (setup != null) setup.invoke() else context.startActivity(
-                Intent(context, NotificationsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(NotificationsActivity.EXTRA_SETUP, true),
+                notificationSettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
         val heading = when {

@@ -64,6 +64,7 @@ internal sealed interface LauncherSearchResult {
 private val destinations = listOf(
     LauncherSearchResult.Destination(SettingsPage.PRODUCTIVITY, "Productivity", "categories folders app order"),
     LauncherSearchResult.Destination(SettingsPage.HOME, "Home", "screens widgets quick action"),
+    LauncherSearchResult.Destination(SettingsPage.NOTIFICATIONS, "Notifications & Media", "quiet hours digest now playing inbox"),
     LauncherSearchResult.Destination(SettingsPage.HOME_GRID, "Home grid", "padding columns rows resize"),
     LauncherSearchResult.Destination(SettingsPage.APPEARANCE, "Appearance", "wallpaper theme hidden apps icons"),
     LauncherSearchResult.Destination(SettingsPage.ADDONS, "Add-ons", "modules providers"),

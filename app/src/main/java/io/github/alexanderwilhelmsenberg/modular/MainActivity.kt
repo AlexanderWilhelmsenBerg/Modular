@@ -34,6 +34,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import io.github.alexanderwilhelmsenberg.modular.addon.notifications.ACTION_NOTIFICATION_SETTINGS
 import io.github.alexanderwilhelmsenberg.modular.appearance.AppearanceHomeControls
 import io.github.alexanderwilhelmsenberg.modular.appearance.HomeBackground
 import io.github.alexanderwilhelmsenberg.modular.appearance.applyHomeWindowAppearance
@@ -165,7 +166,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var featuredAppsClient: FeaturedAppsClient
     private lateinit var homeFeaturedController: HomeFeaturedController
     private var homeSearchQuery by mutableStateOf("")
-    private var searchSettingsPage by mutableStateOf<SettingsPage?>(null)
+    private var requestedSettingsPage by mutableStateOf<SettingsPage?>(null)
+    private var settingsPageRequest by mutableStateOf(0)
     private val searchPreferences by lazy { getSharedPreferences("launcher_search", MODE_PRIVATE) }
     private val contactsSearch by lazy { AndroidContactSearch(this) }
     private var contactsSearchEnabled by mutableStateOf(false)
@@ -251,12 +253,15 @@ class MainActivity : ComponentActivity() {
         mostUsedStore = MostUsedSettingsStore(this)
         organization = ViewModelProvider(this)[OrganizationViewModel::class.java]
         settingsVisible = savedInstanceState?.getBoolean("settingsVisible") ?: false
+        requestedSettingsPage = savedInstanceState?.getString("requestedSettingsPage")
+            ?.let { name -> SettingsPage.entries.firstOrNull { it.name == name } }
+        settingsPageRequest = savedInstanceState?.getInt("settingsPageRequest") ?: 0
         pendingUninstallPackage = savedInstanceState?.getString("pendingUninstallPackage")
         pendingUpdate = savedInstanceState?.getString("pendingUpdate")?.let { name ->
             UpdateProduct.entries.firstOrNull { it.name == name }
         }
         selectedModuleComponent = savedInstanceState?.getString("selectedModuleComponent")
-        if (savedInstanceState == null) handleModuleSettingsIntent(intent)
+        if (savedInstanceState == null) handleSettingsIntent(intent)
 
         homeRoleController = HomeRoleController(this)
         appRepository = AndroidAppRepository(this)
@@ -789,7 +794,7 @@ class MainActivity : ComponentActivity() {
                                 shortcuts = shortcuts,
                                 shortcutHost = homeRoleHeld,
                                 trailingPopupAccess = trailingPopupAccess,
-                                onOpenSettingsPage = { page -> searchSettingsPage = page; settingsVisible = true },
+                                onOpenSettingsPage = ::openSettingsPage,
                                 onWebSearch = if (searchWebEnabled) ::searchWeb else null,
                                 searchQuery = homeSearchQuery,
                                 onSearchQueryChange = { homeSearchQuery = it },
@@ -819,7 +824,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } },
                                 onMakeDefault = ::requestHomeRole,
-                                onOpenSettings = { searchSettingsPage = null; settingsVisible = true },
+                                onOpenSettings = { requestedSettingsPage = null; settingsVisible = true },
                             )
                         }
                         }
@@ -834,17 +839,25 @@ class MainActivity : ComponentActivity() {
 
                         // Capture the entry destination once. Consuming a configure request or
                         // closing an add-on dialog must not reset the page being viewed.
-                        val settingsEntryPage = rememberSaveable {
+                        val settingsEntryPage = rememberSaveable(settingsPageRequest) {
                             when {
+                                requestedSettingsPage != null -> requestedSettingsPage ?: SettingsPage.ROOT
                                 workspaceConfigureRequest > 0 -> if (workspaceAdvancedRequested) SettingsPage.HOME_GRID else SettingsPage.HOME
                                 mostUsedConfigureRequest > 0 -> SettingsPage.PRODUCTIVITY
                                 selectedModuleComponent != null -> SettingsPage.ADDONS
-                                else -> searchSettingsPage ?: SettingsPage.ROOT
+                                else -> SettingsPage.ROOT
                             }
                         }
                         val updateState by updates.state.collectAsState()
                         LaunchedEffect(Unit) { updates.refresh() }
+                        val notificationApps = remember(appCatalog.apps, notificationProfile) {
+                            appCatalog.apps.filter { app ->
+                                app.enabled && app.key.profileSerial == notificationProfile && app.key.packageName != packageName
+                            }.distinctBy { it.key.packageName }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+                        }
                         ModularApp(
+                            notificationApps = notificationApps,
+                            pageRequest = settingsPageRequest,
                             initialPage = if (backupState.needsRecovery) SettingsPage.BACKUP else settingsEntryPage,
                             searchContent = {
                                 SearchSourceSettings(
@@ -1026,7 +1039,7 @@ class MainActivity : ComponentActivity() {
                                 customizationError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
                             },
                             themeStudioContent = { close -> ThemeStudio(appearanceStore, appearanceTheme, homeAppearance, close) },
-                            onBack = { searchSettingsPage = null; settingsVisible = false },
+                            onBack = { requestedSettingsPage = null; settingsVisible = false },
                             corePackageName = packageName,
                             managementEvents = managementEvents,
                             onSetModuleEnabled = { module, enabled -> moduleRegistry.setEnabled(module.component, enabled) },
@@ -1250,6 +1263,8 @@ class MainActivity : ComponentActivity() {
         outState.putString("homeSearchQuery", homeSearchQuery)
         outState.putInt("homeIntentGeneration", homeIntentGeneration)
         outState.putBoolean("settingsVisible", settingsVisible)
+        outState.putString("requestedSettingsPage", requestedSettingsPage?.name)
+        outState.putInt("settingsPageRequest", settingsPageRequest)
         outState.putString("selectedModuleComponent", selectedModuleComponent)
         outState.putString("pendingUninstallPackage", pendingUninstallPackage)
         outState.putString("pendingUpdate", pendingUpdate?.name)
@@ -1259,10 +1274,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (handleModuleSettingsIntent(intent)) return
+        if (handleSettingsIntent(intent)) return
         if (intent.action == Intent.ACTION_MAIN &&
             (intent.hasCategory(Intent.CATEGORY_HOME) || intent.hasCategory(Intent.CATEGORY_LAUNCHER))) {
             settingsVisible = false
+            requestedSettingsPage = null
             selectedModuleComponent = null
             homeSearchQuery = ""
             if (::organization.isInitialized) organization.exitSorter()
@@ -1393,19 +1409,34 @@ class MainActivity : ComponentActivity() {
         if (error != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
-    private fun handleModuleSettingsIntent(intent: Intent?): Boolean {
+    private fun handleSettingsIntent(intent: Intent?): Boolean {
+        if (intent?.action == ACTION_NOTIFICATION_SETTINGS) {
+            openSettingsPage(SettingsPage.NOTIFICATIONS)
+            return true
+        }
         if (intent?.action != ModuleContract.ACTION_OPEN_MODULE_SETTINGS) return false
         val value = intent.getStringExtra(ModuleContract.EXTRA_MODULE_COMPONENT)
             ?.takeIf { it.length <= 512 } ?: return false
         val component = ComponentName.unflattenFromString(value) ?: return false
         // Navigation only: the UI resolves this against discovered installed modules.
         selectedModuleComponent = component.flattenToString()
-        settingsVisible = true
+        openSettingsPage(SettingsPage.ADDONS)
         return true
     }
 
+    private fun openSettingsPage(page: SettingsPage) {
+        requestedSettingsPage = page
+        if (page != SettingsPage.ADDONS) selectedModuleComponent = null
+        settingsPageRequest++
+        settingsVisible = true
+    }
+
     private fun openBuiltInSettings(feature: BuiltInHomeFeature) {
-        startActivity(feature.settingsIntent(packageName))
+        if (feature == BuiltInHomeFeature.NOTIFICATIONS) {
+            openSettingsPage(SettingsPage.NOTIFICATIONS)
+        } else {
+            startActivity(feature.settingsIntent(packageName))
+        }
     }
 
     private fun openAddonSettings(module: ModuleRecord) {

@@ -1,7 +1,17 @@
-name: Publish searchable widget picker preview
+name: Publish Core built-in Home features preview
 
 on:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      signed_run:
+        required: true
+        type: string
+      verification_run:
+        required: true
+        type: string
 
 permissions:
   actions: read
@@ -12,17 +22,16 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_SHA: 2c84ec6bc77c1741f54f15865de537afc8029bd3
-      SIGNED_RUN: 48637835027
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      SIGNED_RUN: ${{ inputs.signed_run }}
+      VERIFICATION_RUN: ${{ inputs.verification_run }}
     steps:
       - name: Verify builds and Android checks
         run: |
           gh run view "$SIGNED_RUN" --repo "$GITHUB_REPOSITORY" --json headSha,jobs,workflowName |
             jq -e --arg sha "$SOURCE_SHA" '.headSha == $sha and .workflowName == "Signed APKs" and any(.jobs[]; .name == "signed-apks" and .conclusion == "success")'
-          for run in 48637553640 48637552842; do
-            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion |
-              jq -e '.conclusion == "success"'
-          done
+          gh run view "$VERIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch |
+            jq -e '.conclusion == "success" and .headBranch == "ci/check-built-in-home-features"'
       - uses: actions/download-artifact@v4
         with:
           name: modular-signed-apks
@@ -36,14 +45,12 @@ jobs:
             cp -- "$(find signed-core -type f -name "app-$variant.apk")" "assets/app-$variant.apk"
           done
           cat > preview-notes.md <<'NOTES'
-          Modular 0.1.9 brings Android widgets and Modular widgets into one searchable Home picker. Long-press an empty area on a Home page and choose **Add widget**. Search by widget or app name, including Calendar for Agenda and Now Playing for Notifications & Media. The picker links to the add-on downloads when a Modular widget is missing.
+          Modular 0.1.10 includes Agenda, Weather, and Notifications & Media in the Core APK. Choose your calendars, weather location, and notification options under **Settings → Productivity**.
 
-          Install the Core APK for your current Debug or Release channel. Install the matching Calendar, Weather, or Notifications & Media add-on from the [0.1.8 preview downloads](https://github.com/AlexanderWilhelmsenBerg/Modular/releases/tag/modular-phases-3-6-preview-0.1.8). Open **Settings → Add-ons** in Modular to check that each installed add-on is enabled.
-
-          To configure notifications and media, open **Modular Notifications & Media** from All apps. In its Inbox, choose **Settings** and allow notification access, then choose allowed apps and enable **Previews in Modular** or **Now Playing controls**.
+          Use **Home → Add widget** for Agenda, Weather, and Now Playing. Add the optional Inbox through **Settings → Productivity → Home → Add Notifications & Media to Home screens**. The old add-ons' trusted Home placements are migrated. Configure Android permissions and your preferences under Core.
 
           Debug also updates from **Modular Settings → Updates**. Release users can install the signed preview APK below.
           NOTES
-          gh release create modular-widget-picker-preview-0.1.9 --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular 0.1.9 Widget Picker Preview" \
+          gh release create modular-built-in-home-preview-0.1.10 --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --prerelease --latest=false --title "Modular 0.1.10 Built-in Home Features Preview" \
             --notes-file preview-notes.md assets/app-debug.apk assets/app-release.apk

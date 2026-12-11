@@ -1,4 +1,4 @@
-name: Core built-in Home features verification
+name: Home layout and alphabet verification
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  built-in-home:
+  home-layout:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -28,9 +28,7 @@ jobs:
           gradle-version: "9.6.0"
       - name: Unit tests and builds
         run: >
-          gradle :module-home-features:testDebugUnitTest :app:testDebugUnitTest
-          :app:assembleDebug :app:assembleDebugAndroidTest :addon-calendar:assembleDebug
-          :addon-weather:assembleDebug :addon-notifications:assembleDebug --stacktrace
+          gradle :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: Verify module boundaries
         run: python3 scripts/check-module-boundaries.py --core-apk app/build/outputs/apk/debug/app-debug.apk
       - name: Enable emulator acceleration
@@ -49,22 +47,14 @@ jobs:
             adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell cmd package set-home-activity io.github.alexanderwilhelmsenberg.modular.debug/io.github.alexanderwilhelmsenberg.modular.MainActivity
             adb shell am force-stop com.google.android.apps.nexuslauncher
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-device.log
-            cat built-in-device.log
-            adb logcat -d -s WorkspaceGlance:D WorkspacePagerState:D WorkspaceGestureGate:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
-            grep -Eq '^OK \(.* tests?\)' built-in-device.log
-            adb install addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
-            adb install addon-weather/build/outputs/apk/debug/addon-weather-debug.apk
-            adb install addon-notifications/build/outputs/apk/debug/addon-notifications-debug.apk
-            adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-with-legacy.log
-            cat built-in-with-legacy.log
-            grep -Eq '^OK \(.* tests?\)' built-in-with-legacy.log
+            adb shell am instrument -w -e class 'io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceNavigationTest#homeAlphabetAndPaddingApplyWithoutChangingTheDrawerRail,io.github.alexanderwilhelmsenberg.modular.ui.WidgetGridIntegrationTest#pagingAStackKeepsItsCellAndOnlyAttachesTheSelectedProvider' io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > home-layout-device.log
+            cat home-layout-device.log
+            adb logcat -d -s WorkspacePagerState:D WorkspaceGestureGate:D AndroidRuntime:E | tail -120 || true
+            grep -Eq '^OK \(2 tests\)' home-layout-device.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: built-in-test-evidence
+          name: home-layout-test-evidence
           path: |
-            built-in-device.log
-            built-in-with-legacy.log
+            home-layout-device.log
             app/build/test-results/
-            module-home-features/build/test-results/

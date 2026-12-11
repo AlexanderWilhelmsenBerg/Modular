@@ -51,7 +51,7 @@ jobs:
             adb shell am force-stop com.google.android.apps.nexuslauncher
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest,io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationListenerIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > built-in-device.log
             cat built-in-device.log
-            adb logcat -d -s WorkspaceGlance:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
+            adb logcat -d -s WorkspaceGlance:D WorkspacePagerState:D WorkspaceGestureGate:D ActivityTaskManager:I AndroidRuntime:E | tail -150 || true
             grep -Eq '^OK \(.* tests?\)' built-in-device.log
             adb install addon-calendar/build/outputs/apk/debug/addon-calendar-debug.apk
             adb install addon-weather/build/outputs/apk/debug/addon-weather-debug.apk

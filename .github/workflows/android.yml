@@ -231,7 +231,7 @@ jobs:
 
             adb shell am instrument -w -e class io.github.alexanderwilhelmsenberg.modular.ui.WorkspaceGlanceIntegrationTest io.github.alexanderwilhelmsenberg.modular.debug.test/androidx.test.runner.AndroidJUnitRunner > build/reports/device/glance.txt
             cat build/reports/device/glance.txt
-            grep -Eq '^OK \(1 test\)' build/reports/device/glance.txt
+            grep -Eq '^OK \(2 tests\)' build/reports/device/glance.txt
 
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

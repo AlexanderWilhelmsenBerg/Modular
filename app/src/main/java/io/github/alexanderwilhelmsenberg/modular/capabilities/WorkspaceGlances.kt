@@ -50,7 +50,7 @@ internal class WorkspaceGlances(
             val migrated = mutablePlacements.value.map { placement ->
                 val source = placement.provider
                 val feature = BuiltInHomeFeature.entries.firstOrNull {
-                    it.matchesLegacy(source.component, source.providerId, source.signerKey, core)
+                    it.matchesLegacy(source.component.flattenToString(), source.providerId, source.signerKey, core)
                 } ?: return@map placement
                 placement.copy(provider = source.copy(
                     component = feature.component(corePackage), signerKey = core.key, label = feature.widgetName,

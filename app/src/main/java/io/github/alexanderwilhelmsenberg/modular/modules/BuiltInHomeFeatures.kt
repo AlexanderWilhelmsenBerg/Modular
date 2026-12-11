@@ -34,6 +34,8 @@ internal enum class BuiltInHomeFeature(
 
     fun component(corePackage: String) = ComponentName(corePackage, service.name)
 
+    fun componentKey(corePackage: String) = "$corePackage/${service.name}"
+
     fun settingsIntent(corePackage: String): Intent = Intent().setClassName(corePackage, settings.name).apply {
         if (this@BuiltInHomeFeature == NOTIFICATIONS) putExtra(NotificationsActivity.EXTRA_SETUP, true)
     }
@@ -42,9 +44,9 @@ internal enum class BuiltInHomeFeature(
         "io.github.alexanderwilhelmsenberg.modular.addon.$legacySuffix" +
             if (corePackage.endsWith(".debug")) ".debug" else ""
 
-    fun matchesLegacy(component: ComponentName, providerId: String, signerKey: String, core: ModuleIdentity): Boolean {
+    fun matchesLegacy(component: String, providerId: String, signerKey: String, core: ModuleIdentity): Boolean {
         val legacyPackage = legacyPackage(core.packageName)
-        return component == ComponentName(legacyPackage, service.name) && providerId == this.providerId &&
+        return component == componentKey(legacyPackage) && providerId == this.providerId &&
             signerKey == ModuleIdentity(legacyPackage, core.signerSha256).key
     }
 

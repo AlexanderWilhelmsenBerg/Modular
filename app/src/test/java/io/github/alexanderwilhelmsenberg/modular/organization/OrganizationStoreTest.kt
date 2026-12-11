@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.alexanderwilhelmsenberg.modular.apps.AppKey
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
+import io.github.alexanderwilhelmsenberg.modular.security.ModuleIdentity
 import io.github.alexanderwilhelmsenberg.modular.mostused.MostUsedSettingsStore
 import io.github.alexanderwilhelmsenberg.modular.mostused.SavedAppKey
 import io.github.alexanderwilhelmsenberg.modular.mostused.SavedSettings
@@ -31,6 +33,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OrganizationStoreTest {
+    @Test fun olderInboxKeepsItsPlaceAndQuickActionWhenItMovesIntoCore() = runBlocking {
+        val feature = BuiltInHomeFeature.NOTIFICATIONS
+        val store = OrganizationStore(MemoryPreferences())
+        val core = ModuleIdentity("io.github.alexanderwilhelmsenberg.modular.debug", listOf("a".repeat(64)))
+        val legacyPackage = "io.github.alexanderwilhelmsenberg.modular.addon.notifications.debug"
+        val oldComponent = feature.componentKey(legacyPackage)
+        val legacy = ModuleHomePage(oldComponent, feature.providerId, "My Inbox", enabled = false,
+            signerKey = ModuleIdentity(legacyPackage, core.signerSha256).key)
+        val unrelated = ModuleHomePage("unrelated/.Service", feature.providerId, "Unrelated",
+            signerKey = "unrelated|${"a".repeat(64)}")
+        store.update(OrganizationBatch(listOf(
+            OrganizationEdit.AddModulePage(legacy, position = 0),
+            OrganizationEdit.AddModulePage(unrelated),
+            OrganizationEdit.SetQuickAction(QuickAction.Module(legacy.placementId)),
+        ))).getOrThrow()
+
+        val expected = feature.componentKey(core.packageName)
+        val migrated = store.migrateNotificationsPage(core).getOrThrow()
+        assertEquals(HomePageId.Module(expected), migrated.pageOrder.first())
+        assertEquals(legacy.copy(component = expected, signerKey = core.key, placementId = expected), migrated.modulePages.first())
+        assertEquals(unrelated, migrated.modulePages.last())
+        assertEquals(QuickAction.Module(expected), migrated.quickAction)
+        assertEquals(migrated, store.migrateNotificationsPage(core).getOrThrow())
+    }
+
     @Test fun placementsOfOneProviderRestoreAndCanBeRemovedIndividually() = runBlocking {
         val memory = MemoryPreferences()
         val store = OrganizationStore(memory)

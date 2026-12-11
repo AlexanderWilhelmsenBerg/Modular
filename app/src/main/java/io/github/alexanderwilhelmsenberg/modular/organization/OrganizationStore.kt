@@ -1,6 +1,5 @@
 package io.github.alexanderwilhelmsenberg.modular.organization
 
-import android.content.ComponentName
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -163,10 +162,9 @@ class OrganizationStore internal constructor(private val dataStore: DataStore<Pr
 
     internal suspend fun migrateNotificationsPage(core: ModuleIdentity): Result<OrganizationSnapshot> = mutate { snapshot ->
         val feature = BuiltInHomeFeature.NOTIFICATIONS
-        val current = feature.component(core.packageName).flattenToString()
+        val current = feature.componentKey(core.packageName)
         val legacy = snapshot.modulePages.filter { page ->
-            val component = ComponentName.unflattenFromString(page.component) ?: return@filter false
-            feature.matchesLegacy(component, page.providerId, page.signerKey, core)
+            feature.matchesLegacy(page.component, page.providerId, page.signerKey, core)
         }
         if (legacy.isEmpty()) return@mutate snapshot
 

@@ -141,6 +141,9 @@ class NotificationsActivity : Activity() {
     }
 }
 
+fun notificationInbox(context: Context, openSettings: () -> Unit): View =
+    NotificationInboxView(context, setup = openSettings)
+
 internal class NotificationInboxView(
     context: Context,
     private val host: WorkspaceSurfaceScope? = null,

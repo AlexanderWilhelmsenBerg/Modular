@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.alexanderwilhelmsenberg.modular.ui.BuiltInInboxPage
 import io.github.alexanderwilhelmsenberg.modular.ui.HomeScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -663,27 +664,31 @@ class MainActivity : ComponentActivity() {
                                             installedSignerKey,
                                         ) == true
                                     }
-                                    io.github.alexanderwilhelmsenberg.modular.ui.ModuleWorkspacePage(
-                                        module = verifiedModule, router = capabilityRouter,
-                                        expectedSignerKey = page?.signerKey,
-                                        placementComponent = page?.component,
-                                        placementInstance = page?.placementId?.takeUnless { it == page.component } ?: "workspace-surface",
-                                        unavailableReason = if (module != null && verifiedModule == null)
-                                            "Module signing identity changed. Remove this screen and add it again to trust the installed module."
-                                        else null,
-                                        active = active,
-                                        onInteractionActiveChange = onInteractionActiveChange,
-                                        onNavigate = onNavigate,
-                                        onOpenModuleSettings = {
-                                            if (module?.component == builtInNotifications) {
-                                                openBuiltInSettings(BuiltInHomeFeature.NOTIFICATIONS)
-                                            } else if (module != null) {
-                                                selectedModuleComponent = module.component.flattenToString()
-                                                settingsVisible = true
-                                            }
-                                        },
-                                        onRetry = { verifiedModule?.let { moduleRegistry.retry(it.component) } },
-                                    )
+                                    if (verifiedModule?.component == builtInNotifications) {
+                                        BuiltInInboxPage(window, active && glanceForeground) {
+                                            openBuiltInSettings(BuiltInHomeFeature.NOTIFICATIONS)
+                                        }
+                                    } else {
+                                        io.github.alexanderwilhelmsenberg.modular.ui.ModuleWorkspacePage(
+                                            module = verifiedModule, router = capabilityRouter,
+                                            expectedSignerKey = page?.signerKey,
+                                            placementComponent = page?.component,
+                                            placementInstance = page?.placementId?.takeUnless { it == page.component } ?: "workspace-surface",
+                                            unavailableReason = if (module != null && verifiedModule == null)
+                                                "Module signing identity changed. Remove this screen and add it again to trust the installed module."
+                                            else null,
+                                            active = active,
+                                            onInteractionActiveChange = onInteractionActiveChange,
+                                            onNavigate = onNavigate,
+                                            onOpenModuleSettings = {
+                                                if (module != null) {
+                                                    selectedModuleComponent = module.component.flattenToString()
+                                                    settingsVisible = true
+                                                }
+                                            },
+                                            onRetry = { verifiedModule?.let { moduleRegistry.retry(it.component) } },
+                                        )
+                                    }
                                 },
                                 onActiveModuleChanged = { if (it != null) lastWorkspacePlacement = it },
                                 listeningApps = listening.visibleApps,

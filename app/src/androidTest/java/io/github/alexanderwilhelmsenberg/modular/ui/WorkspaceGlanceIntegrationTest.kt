@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -17,7 +18,12 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
+import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
+import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
 import java.util.regex.Pattern
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +75,42 @@ class WorkspaceGlanceIntegrationTest {
         rule.onNodeWithText("Remove").performClick()
         rule.onNodeWithText("Done").performClick()
         rule.onNodeWithTag(blockTag).assertDoesNotExist()
+    }
+
+    @Test fun notificationsSettingsAndInboxAreBuiltIn() {
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val core = rule.activity.packageName
+        val store = OrganizationStore(rule.activity)
+        val component = BuiltInHomeFeature.NOTIFICATIONS.componentKey(core)
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("home-settings").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("home-settings").performClick()
+        rule.onNodeWithTag("settings-open-productivity").performClick()
+        rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
+        assertTrue(device.wait(Until.hasObject(By.text("Allow notification access").pkg(core)), 10_000))
+        device.pressBack()
+        rule.onNodeWithTag("settings-open-home").performScrollTo().performClick()
+
+        try {
+            rule.onNodeWithTag("workspace-add-module:$component").performScrollTo().performClick()
+            rule.onNodeWithText("Right of Home").performClick()
+            rule.waitUntil(15_000) {
+                runBlocking { store.currentSnapshot().modulePages.any { it.component == component } }
+            }
+            repeat(3) { rule.onNodeWithTag("settings-back").performClick() }
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("workspace-home").fetchSemanticsNodes().isNotEmpty() }
+            val width = device.displayWidth
+            val y = device.displayHeight / 2
+            assertTrue(device.swipe(width * 4 / 5, y, width / 5, y, 32))
+            assertTrue(device.wait(Until.hasObject(By.text("Inbox").pkg(core)), 10_000))
+            assertTrue(device.swipe(width / 5, y, width * 4 / 5, y, 32))
+            assertTrue(device.wait(Until.gone(By.text("Inbox").pkg(core)), 10_000))
+        } finally {
+            runBlocking {
+                if (store.currentSnapshot().modulePages.any { it.placementId == component }) {
+                    store.update(OrganizationBatch(listOf(OrganizationEdit.RemoveModulePage(component)))).getOrThrow()
+                }
+            }
+        }
     }
 
     private fun openPicker() {

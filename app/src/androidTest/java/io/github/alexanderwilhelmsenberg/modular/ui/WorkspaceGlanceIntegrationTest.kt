@@ -1,6 +1,8 @@
 package io.github.alexanderwilhelmsenberg.modular.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -19,13 +22,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import android.content.Context
 import io.github.alexanderwilhelmsenberg.modular.MainActivity
+import io.github.alexanderwilhelmsenberg.modular.addon.notifications.NotificationPreferences
+import java.time.DayOfWeek
 import io.github.alexanderwilhelmsenberg.modular.modules.BuiltInHomeFeature
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationBatch
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationEdit
 import io.github.alexanderwilhelmsenberg.modular.organization.OrganizationStore
 import java.util.regex.Pattern
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -79,14 +87,44 @@ class WorkspaceGlanceIntegrationTest {
         rule.onNodeWithTag(blockTag).assertDoesNotExist()
     }
 
-    @Test fun notificationSetupOpensInCore() {
-        val core = rule.activity.packageName
-        openProductivitySettings()
-        rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        assertTrue(device.wait(Until.hasObject(By.text("Allow notification access").pkg(core)), 10_000))
-        device.waitForIdle()
-        device.pressBack()
+    @Test fun notificationSettingsUseTheSettingsMenuAndSaveOneDay() {
+        val context = rule.activity
+        val preferences = NotificationPreferences(context)
+        val original = preferences.digest
+        val storage = context.getSharedPreferences("notification_choices", Context.MODE_PRIVATE)
+        val day = DayOfWeek.SATURDAY
+        val originalDay = original.quietHours(day)
+        try {
+            val activeDay = if (originalDay.startMinute == originalDay.endMinute) originalDay.copy(endMinute = (originalDay.endMinute + 1) % 1440)
+                else originalDay
+            preferences.setQuietHours(day, activeDay.copy(enabled = true))
+            openProductivitySettings()
+            rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").performScrollTo().performClick()
+            rule.onNodeWithTag("notification-access").assertIsDisplayed()
+            rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("notification-quiet-hours"))
+            rule.onNodeWithTag("notification-quiet-hours").performScrollTo().performClick()
+
+            val rowTag = "notification-quiet-day:${day.name}"
+            rule.onNodeWithTag("settings-list").performScrollToNode(hasTestTag(rowTag))
+            rule.onNodeWithTag(rowTag).performScrollTo().performClick()
+            rule.onNodeWithTag("quiet-day-enabled").assertIsOn().performClick()
+            rule.onNodeWithTag("quiet-day-save").performClick()
+            assertFalse(preferences.digest.quietHours(day).enabled)
+            assertEquals(original.quietHours(DayOfWeek.FRIDAY), preferences.digest.quietHours(DayOfWeek.FRIDAY))
+            assertEquals(original.quietHours(DayOfWeek.SUNDAY), preferences.digest.quietHours(DayOfWeek.SUNDAY))
+
+            rule.onNodeWithTag("settings-back").performClick()
+            rule.onNodeWithTag("notification-access").assertIsDisplayed()
+            rule.onNodeWithTag("settings-back").performClick()
+            rule.onNodeWithTag("settings-built-in:NOTIFICATIONS").assertIsDisplayed()
+        } finally {
+            if (day in original.dayOverrides) {
+                preferences.setQuietHours(day, originalDay)
+            } else {
+                val key = "quiet_day_${day.value}"
+                storage.edit().remove("${key}_start").remove("${key}_end").remove("${key}_enabled").apply()
+            }
+        }
     }
 
     @Test fun inboxCanBeAddedAndSwipedTo() {
